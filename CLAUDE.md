@@ -6,8 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Whitelist Sync 2 is a Minecraft mod that synchronizes whitelists, ops, and bans across multiple servers via MySQL, SQLite, or a proprietary cloud web service (Whitelist Sync Web).
 
-**Supported loaders:** Fabric, NeoForge (Forge support was removed — it could not run on Gradle 9)
-**MC versions:** 1.20.1–1.21.x and 26.x, one subproject per version
+**Supported loaders:** Fabric, NeoForge (Forge support was removed — it could not run on Gradle 9), plus two Bukkit-family plugins: `bukkit/` (universal jar for Spigot, Paper, Purpur & forks, MC 1.8 through latest) and `paper/` (Paper-exclusive API, Paper+Purpur, MC 1.21+)
+**MC versions (mods):** 1.20.1–1.21.x and 26.x, one subproject per version
 **Current version:** 2.8.4
 
 ## Build Commands
@@ -28,14 +28,17 @@ No test suite exists — verification is manual via in-game testing.
 
 ### Core / Platform Split
 
-`WhitelistSyncCore` is a platform-agnostic shadow JAR (Java 17) embedded into each mod JAR. Its dependencies are relocated under `net.rmnad.core.shade.*` to avoid conflicts (see `WhitelistSyncCore/build.gradle`). Platform modules implement the `IServerControl` callback interface and wire up Minecraft events.
+`WhitelistSyncCore` is a platform-agnostic shadow JAR (**Java 8 bytecode** — it ships inside the Bukkit plugin jar which must load on legacy JVMs; `--release 8` rejects newer JDK APIs, so keep core code Java-8-compatible). Its dependencies are relocated under `net.rmnad.core.shade.*` to avoid conflicts (see `WhitelistSyncCore/build.gradle`). Platform modules implement the `IServerControl` callback interface and wire up Minecraft events.
 
 ```
 WhitelistSyncCore/src/main/java/net/rmnad/core/
   services/      — DB and sync logic (MySqlService, SqLiteService, WebService)
                    + threads (WhitelistPollingThread, WhitelistSocketThread)
-  config/        — TOML config parsing
-  models/        — DTOs: WhitelistedPlayer, OppedPlayer, BannedPlayer, BannedIp
+  sync/          — SyncActions (vanilla-command intercepts → DB writes, incl.
+                   feature-flag checks) and SyncCommands (/wl implementation);
+                   platform files are thin adapters that call into these
+  config/        — TOML config parsing (config/ by default, plugins/<name>/ on Bukkit)
+  models/        — DTOs: WhitelistedPlayer, OppedPlayer, BannedPlayer, BannedIp, PlayerRef
   json/          — Vanilla JSON file readers for the server's .json save files
   callbacks/     — IServerControl interface (platform abstraction boundary)
   WhitelistSyncCore.java  — Orchestrator; initializes service and starts threads
@@ -63,6 +66,10 @@ Each subproject `build.gradle` is only a `plugins {}` block + `apply from: "$roo
 **Per-version sources** (genuinely differ per MC version — kept in each subproject's own `src/`) — a fix here may need repeating across the affected versions:
 - Fabric: `ServerControl`, `WhitelistSyncCommands`, `mixin/MinecraftCommandMixins`, `fabric.mod.json`, `whitelistsync2.mixins.json`
 - NeoForge: `ServerControl`, `WhitelistSyncCommands`, `CommandsListener`
+
+**Bukkit-family plugins** — `bukkit/` and `paper/` are single modules (no versions): the Bukkit API is stable across MC releases, so plain `compileOnly` + shaded core produces one jar each — no per-version modules. `bukkit/` compiles against `spigot-api:1.8.8` + `--release 8` for Spigot/Paper/Purpur 1.8 through latest (no `api-version` in plugin.yml, pre-1.13 compat). `paper/` compiles against `paper-api:1.21.8` + `--release 21`, declares `api-version: '1.21'`, and uses Paper-exclusive APIs (`ProfileBanList` profile bans storing uuid+name, adventure kicks) for Paper/Purpur 1.21+.
+
+`bukkit-common/java/` holds the sources shared by both modules (plugin wiring `AbstractWhitelistSyncPlugin`, `CommandListener`, `WhitelistSyncCommand`, `BukkitLogger`) — each module only provides its `IServerControl` impl, a thin plugin subclass, and `plugin.yml`. Both `*ServerControl`s marshal every `IServerControl` call onto the main thread (`callSyncMethod` — Bukkit API is not thread-safe, unlike the loaders). Vanilla command interception uses `PlayerCommandPreprocessEvent`/`ServerCommandEvent`; `/wl` is a `plugin.yml` command. Both jars share plugin name `WhitelistSync2` (same `plugins/WhitelistSync2/` config folder, can't co-install). settings.gradle includes them for `mc=latest|all|<module>`; versions.properties carries `universal` markers for the CI matrix.
 
 ### Adding a new MC version
 

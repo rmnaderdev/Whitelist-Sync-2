@@ -63,6 +63,16 @@ For issues with the mod please open an issue on [GitHub](https://github.com/rmna
 - 1.21.1
 - 1.21
 
+## Supported Bukkit Plugin Versions (Spigot, Paper, Purpur & forks)
+Two plugin jars, pick one:
+- `WhitelistSync-<version>-bukkit.jar` — **universal**: Spigot, Paper, Purpur &
+  every other Bukkit fork, MC **1.8 through the latest release**.
+- `WhitelistSync-<version>-paper.jar` — **Paper/Purpur only, MC 1.21+**: same
+  plugin built on the modern Paper API (profile bans store uuid + name).
+
+Drop the jar into `plugins/`; the config lands in
+`plugins/WhitelistSync2/whitelistsync2-common.toml`.
+
 *Versions not listed above **and before 1.16.5** can be requested as an issue. I will try my best to accommodate. Whitelist Sync Web subscribers take priority.*
 
 ## Installation

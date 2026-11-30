@@ -27,7 +27,7 @@ This copies the module, rewrites `minecraft_version*`, and appends to `versions.
 - If the Java generation changes, check `gradle/fabric.gradle` / `gradle/neoforge.gradle` and the plugin versions in `settings.gradle` still apply. Keep each module's `build.gradle` as plugins + `apply from`.
 
 ## 4. Fix per-version sources
-Shared code lives in `fabric-common/` and `neoforge-common/` (edit once, never copy). Only these differ per version:
+Shared code lives in `fabric-common/` and `neoforge-common/` (edit once, never copy). The `bukkit/` and `paper/` modules need nothing per version — they are single universal modules sharing `bukkit-common/java/`. Only these differ per version:
 - Fabric: `ServerControl`, `WhitelistSyncCommands`, `mixin/MinecraftCommandMixins`, `whitelistsync2.mixins.json`, `fabric.mod.json`
 - NeoForge: `ServerControl`, `WhitelistSyncCommands`, `CommandsListener`
 Build, then fix compile errors by comparing with the nearest older module (`git diff --no-index <older>/src <new>/src`) and upstream API changes. If a shared-source change is required, ensure other versions still compile.
