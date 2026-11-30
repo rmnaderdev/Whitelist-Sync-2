@@ -69,11 +69,13 @@ shadowJar {
     // in Gson 2.10). Relocate signalr's copy so it can't win the classpath.
     relocate('com.google.gson', "${shadeRelocateGroup}.com.google.gson")
 
-    // Do not relocate SQLite JDBC native loader classes. This breaks it.
-    //    relocate('org.sqlite', "${shadeRelocateGroup}.org.sqlite") {
-    //        exclude 'org.sqlite.SQLiteJDBCLoader*'
-    //        exclude 'org.sqlite.core.NativeDB*'
-    //    }
+    // org.sqlite must stay unrelocated: the bundled native libraries
+    // (sqlitejdbc.dll/.so/.dylib) look their Java callbacks up by original
+    // class name via JNI, which relocation can't rewrite inside binaries.
+    // Server-bundled sqlite-jdbc versions (Paper 1.8.x ships an ancient one)
+    // are instead avoided at runtime — SqLiteService loads the driver through
+    // an isolated classloader.
+    // (Do NOT add relocate('org.sqlite', ...) — it breaks NativeDB lookup.)
 
     archiveBaseName = "WhitelistSyncCore"
     archiveClassifier = ''

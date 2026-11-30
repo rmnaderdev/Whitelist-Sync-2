@@ -15,9 +15,12 @@ import net.rmnad.core.models.BannedPlayer;
 import net.rmnad.core.models.OppedPlayer;
 import net.rmnad.core.models.WhitelistedPlayer;
 
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
 
@@ -35,21 +38,69 @@ public class SqLiteService implements BaseService {
     // thread and command thread reach these methods.
     private Connection connection;
 
+    // Driver instance loaded through an isolated classloader (see below), null
+    // while unresolved.
+    private Driver sqliteDriver;
+
     public SqLiteService(IServerControl serverControl) {
         this.databasePath = WhitelistSyncCore.CONFIG.sqliteDatabasePath;
         this.serverControl = serverControl;
     }
 
+    // Servers may ship their own (ancient) sqlite-jdbc which wins parent-first
+    // classloading and breaks on JDBC-4.1 calls — Paper 1.8.x hits exactly
+    // that. org.sqlite can't be relocated in the jar (the native libraries
+    // resolve Java callbacks by original name via JNI), so the bundled driver
+    // is loaded through a classloader that only sees our jar: own version,
+    // original class names, natives consistent. Falls back to DriverManager
+    // when the jar location can't be determined (loader environments that
+    // don't expose a file CodeSource).
+    private synchronized Driver getSqliteDriver() {
+        if (sqliteDriver != null) {
+            return sqliteDriver;
+        }
+        try {
+            URL location = SqLiteService.class.getProtectionDomain().getCodeSource().getLocation();
+            if (location != null && "file".equals(location.getProtocol())) {
+                // parent null -> bootstrap only, so org.sqlite resolves solely
+                // from our jar and java.sql.* comes from the JDK (shared types).
+                URLClassLoader loader = new URLClassLoader(new URL[] { location }, null);
+                sqliteDriver = (Driver) Class.forName("org.sqlite.JDBC", true, loader)
+                        .getDeclaredConstructor().newInstance();
+            }
+        } catch (Exception e) {
+            Log.error("Isolated SQLite driver load failed, falling back to DriverManager.", e);
+        }
+        return sqliteDriver;
+    }
+
+    private boolean isConnectionValid() {
+        try {
+            return connection.isValid(2);
+        } catch (AbstractMethodError | SQLException e) {
+            // Pre-JDBC-4.1 drivers (fallback path on servers with a bundled
+            // sqlite-jdbc) lack isValid(); a closed check is enough there.
+            try {
+                return !connection.isClosed();
+            } catch (SQLException ex) {
+                return false;
+            }
+        }
+    }
+
     // Returns the shared connection, (re)opening it if absent or no longer valid.
     public Connection getConnection() throws SQLException {
-        if (connection == null || !connection.isValid(2)) {
+        if (connection == null || !isConnectionValid()) {
             if (connection != null) {
                 try {
                     connection.close();
                 } catch (SQLException ignored) {}
             }
             String url = "jdbc:sqlite:" + this.databasePath;
-            connection = DriverManager.getConnection(url);
+            Driver driver = getSqliteDriver();
+            connection = (driver != null)
+                    ? driver.connect(url, new Properties())
+                    : DriverManager.getConnection(url);
         }
         return connection;
     }
@@ -91,7 +142,12 @@ public class SqLiteService implements BaseService {
         boolean success = true;
 
         try {
-            Class.forName("org.sqlite.JDBC");
+            // Isolated loader first (see getSqliteDriver); DriverManager
+            // registration only as fallback so a server-provided sqlite-jdbc
+            // is never picked over ours.
+            if (getSqliteDriver() == null) {
+                Class.forName("org.sqlite.JDBC");
+            }
         } catch (ClassNotFoundException e) {
             Log.error("Failed to init org.sqlite.JDBC driver. Please report this to the developer.");
             Log.error(e.getMessage(), e);
