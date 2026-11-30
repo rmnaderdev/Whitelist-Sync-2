@@ -73,3 +73,14 @@ jobs:
         run: >-
           ./gradlew :${{ matrix.project }}:build -Pmc=${{ matrix.project }}
           -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64,JAVA_HOME_25_X64,JAVA_HOME_21_ARM64,JAVA_HOME_25_ARM64
+
+      # Keep the produced jar downloadable from the run page — CI otherwise
+      # compiles and throws it away.
+      - name: upload ${{ matrix.project }} jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: WhitelistSync-${{ matrix.project }}
+          # WhitelistSync-*.jar only — the core shadow jar also lands in target/.
+          path: target/WhitelistSync-*.jar
+          compression-level: 0
+          if-no-files-found: error
