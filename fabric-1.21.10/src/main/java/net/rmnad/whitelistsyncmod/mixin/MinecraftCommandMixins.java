@@ -1,13 +1,11 @@
 package net.rmnad.whitelistsyncmod.mixin;
 
-import com.mojang.authlib.GameProfile;
 import net.minecraft.server.PlayerConfigEntry;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.dedicated.command.*;
 import net.minecraft.text.Text;
-import net.rmnad.core.Log;
-import net.rmnad.core.WhitelistSyncCore;
-import net.rmnad.core.services.WebService;
+import net.rmnad.core.models.PlayerRef;
+import net.rmnad.core.sync.SyncActions;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -15,40 +13,22 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Collection;
 
-import static net.rmnad.core.WhitelistSyncCore.whitelistService;
-
 public class MinecraftCommandMixins {
 
     @Mixin(WhitelistCommand.class)
     public abstract static class MinecraftWhitelistCommandMixin {
 
-        @Inject(method = "executeAdd", at = @At("HEAD"), cancellable = true)
+        @Inject(method = "executeAdd", at = @At("HEAD"))
         private static void injectExecuteAdd(ServerCommandSource source, Collection<PlayerConfigEntry> targets, CallbackInfoReturnable<Integer> cir) {
-            try {
-                for (var target : targets) {
-                    // Custom logic for handling whitelist add
-                    Log.debug("[Intercept] Player " + target.name() + " is being added to the whitelist.");
-                    whitelistService.addWhitelistPlayer(target.id(), target.name());
-                }
-
-            } catch (Exception e) {
-                cir.setReturnValue(0);
-                Log.error("Error handling whitelist add command: " + e.getMessage());
+            for (var target : targets) {
+                SyncActions.whitelistAdd(new PlayerRef(target.id(), target.name()));
             }
         }
 
-        @Inject(method = "executeRemove", at = @At("HEAD"), cancellable = true)
+        @Inject(method = "executeRemove", at = @At("HEAD"))
         private static void injectExecuteRemove(ServerCommandSource source, Collection<PlayerConfigEntry> targets, CallbackInfoReturnable<Integer> cir) {
-            try {
-                for (var target : targets) {
-                    // Custom logic for handling whitelist remove
-                    Log.debug("[Intercept] Player " + target.name() + " is being removed from the whitelist.");
-                    whitelistService.removeWhitelistPlayer(target.id(), target.name());
-                }
-
-            } catch (Exception e) {
-                cir.setReturnValue(0);
-                Log.error("Error handling whitelist add command: " + e.getMessage());
+            for (var target : targets) {
+                SyncActions.whitelistRemove(new PlayerRef(target.id(), target.name()));
             }
         }
 
@@ -57,22 +37,10 @@ public class MinecraftCommandMixins {
     @Mixin(OpCommand.class)
     public abstract static class MinecraftOpCommandMixin {
 
-        @Inject(method = "op", at = @At("HEAD"), cancellable = true)
+        @Inject(method = "op", at = @At("HEAD"))
         private static void injectOp(ServerCommandSource source, Collection<PlayerConfigEntry> targets, CallbackInfoReturnable<Integer> cir) {
-            if (!WhitelistSyncCore.CONFIG.syncOpList) {
-                return;
-            }
-
-            try {
-                for (var target : targets) {
-                    // Custom logic for handling op command
-                    Log.debug("[Intercept] Player " + target.name() + " is being opped.");
-                    whitelistService.addOppedPlayer(target.id(), target.name());
-                }
-
-            } catch (Exception e) {
-                cir.setReturnValue(0);
-                Log.error("Error handling op command: " + e.getMessage());
+            for (var target : targets) {
+                SyncActions.opAdd(new PlayerRef(target.id(), target.name()));
             }
         }
 
@@ -81,22 +49,10 @@ public class MinecraftCommandMixins {
     @Mixin(DeOpCommand.class)
     public abstract static class MinecraftDeOpCommandMixin {
 
-        @Inject(method = "deop", at = @At("HEAD"), cancellable = true)
+        @Inject(method = "deop", at = @At("HEAD"))
         private static void injectDeop(ServerCommandSource source, Collection<PlayerConfigEntry> targets, CallbackInfoReturnable<Integer> cir) {
-            if (!WhitelistSyncCore.CONFIG.syncOpList) {
-                return;
-            }
-
-            try {
-                for (var target : targets) {
-                    // Custom logic for handling deop command
-                    Log.debug("[Intercept] Player " + target.name() + " is being deopped.");
-                    whitelistService.removeOppedPlayer(target.id(), target.name());
-                }
-
-            } catch (Exception e) {
-                cir.setReturnValue(0);
-                Log.error("Error handling deop command: " + e.getMessage());
+            for (var target : targets) {
+                SyncActions.opRemove(new PlayerRef(target.id(), target.name()));
             }
         }
 
@@ -105,22 +61,10 @@ public class MinecraftCommandMixins {
     @Mixin(BanCommand.class)
     public abstract static class MinecraftBanCommandMixin {
 
-        @Inject(method = "ban", at = @At("HEAD"), cancellable = true)
+        @Inject(method = "ban", at = @At("HEAD"))
         private static void injectBan(ServerCommandSource source, Collection<PlayerConfigEntry> targets, Text reason, CallbackInfoReturnable<Integer> cir) {
-            if (!WhitelistSyncCore.isBannedPlayerSyncEnabled()) {
-                return;
-            }
-
-            try {
-                for (var target : targets) {
-                    // Custom logic for handling ban command
-                    Log.debug("[Intercept] Player " + target.name() + " is being banned. Reason: " + (reason != null ? reason : "No reason provided."));
-                    whitelistService.addBannedPlayer(target.id(), target.name(), reason != null ? reason.getString() : null);
-                }
-
-            } catch (Exception e) {
-                cir.setReturnValue(0);
-                Log.error("Error handling ban command: " + e.getMessage());
+            for (var target : targets) {
+                SyncActions.bannedPlayerAdd(new PlayerRef(target.id(), target.name()), reason != null ? reason.getString() : null);
             }
         }
 
@@ -129,22 +73,10 @@ public class MinecraftCommandMixins {
     @Mixin(PardonCommand.class)
     public abstract static class MinecraftPardonCommandMixin {
 
-        @Inject(method = "pardon", at = @At("HEAD"), cancellable = true)
+        @Inject(method = "pardon", at = @At("HEAD"))
         private static void injectPardon(ServerCommandSource source, Collection<PlayerConfigEntry> targets, CallbackInfoReturnable<Integer> cir) {
-            if (!WhitelistSyncCore.isBannedPlayerSyncEnabled()) {
-                return;
-            }
-
-            try {
-                for (var target : targets) {
-                    // Custom logic for handling pardon command
-                    Log.debug("[Intercept] Player " + target.name() + " is being unbanned.");
-                    whitelistService.removeBannedPlayer(target.id(), target.name());
-                }
-
-            } catch (Exception e) {
-                cir.setReturnValue(0);
-                Log.error("Error handling pardon command: " + e.getMessage());
+            for (var target : targets) {
+                SyncActions.bannedPlayerRemove(new PlayerRef(target.id(), target.name()));
             }
         }
 
@@ -153,19 +85,9 @@ public class MinecraftCommandMixins {
     @Mixin(BanIpCommand.class)
     public abstract static class MinecraftBanIpCommandMixin {
 
-        @Inject(method = "banIp", at = @At("HEAD"), cancellable = true)
+        @Inject(method = "banIp", at = @At("HEAD"))
         private static void injectBanIp(ServerCommandSource source, String targetIp, Text reason, CallbackInfoReturnable<Integer> cir) {
-            if (!WhitelistSyncCore.isBannedIpSyncEnabled()) {
-                return;
-            }
-
-            try {
-                Log.debug("[Intercept] IP " + targetIp + " is being banned.");
-                whitelistService.addBannedIp(targetIp, reason != null ? reason.getString() : null);
-            } catch (Exception e) {
-                cir.setReturnValue(0);
-                Log.error("Error handling ban-ip command: " + e.getMessage());
-            }
+            SyncActions.bannedIpAdd(targetIp, reason != null ? reason.getString() : null);
         }
 
     }
@@ -173,19 +95,9 @@ public class MinecraftCommandMixins {
     @Mixin(PardonIpCommand.class)
     public abstract static class MinecraftPardonIpCommandMixin {
 
-        @Inject(method = "pardonIp", at = @At("HEAD"), cancellable = true)
+        @Inject(method = "pardonIp", at = @At("HEAD"))
         private static void injectPardonIp(ServerCommandSource source, String target, CallbackInfoReturnable<Integer> cir) {
-            if (!WhitelistSyncCore.isBannedIpSyncEnabled()) {
-                return;
-            }
-
-            try {
-                Log.debug("[Intercept] IP " + target + " is being unbanned.");
-                whitelistService.removeBannedIp(target);
-            } catch (Exception e) {
-                cir.setReturnValue(0);
-                Log.error("Error handling pardon-ip command: " + e.getMessage());
-            }
+            SyncActions.bannedIpRemove(target);
         }
 
     }

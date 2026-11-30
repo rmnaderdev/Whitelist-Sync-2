@@ -1,7 +1,6 @@
 package net.rmnad.whitelistsyncmod;
 
 import com.google.common.net.InetAddresses;
-import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.commands.CommandSourceStack;
@@ -15,9 +14,8 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.CommandEvent;
 import net.rmnad.core.Log;
-import net.rmnad.core.WhitelistSyncCore;
-import net.rmnad.core.services.BaseService;
-import net.rmnad.core.services.WebService;
+import net.rmnad.core.models.PlayerRef;
+import net.rmnad.core.sync.SyncActions;
 
 import java.util.Collection;
 
@@ -28,7 +26,6 @@ public class CommandsListener {
     public static void onCommandEvent(CommandEvent event) {
         CommandContext<CommandSourceStack> context = event.getParseResults().getContext().build(event.getParseResults().getReader().getString());
         String command = context.getInput();
-        BaseService whitelistService = WhitelistSyncCore.whitelistService;
 
         // Ignore if player does not have permission
         if (!context.getSource().permissions().hasPermission(new Permission.HasCommandLevel(PermissionLevel.ADMINS)))
@@ -39,9 +36,7 @@ public class CommandsListener {
                 Collection<NameAndId> targets = GameProfileArgument.getGameProfiles(context, "targets");
 
                 for (var target : targets) {
-                    // Custom logic for handling whitelist add
-                    Log.debug("[Intercept] Player " + target.name() + " is being added to the whitelist.");
-                    whitelistService.addWhitelistPlayer(target.id(), target.name());
+                    SyncActions.whitelistAdd(new PlayerRef(target.id(), target.name()));
                 }
 
             } catch (Exception e) {
@@ -54,28 +49,20 @@ public class CommandsListener {
                 Collection<NameAndId> targets = GameProfileArgument.getGameProfiles(context, "targets");
 
                 for (var target : targets) {
-                    // Custom logic for handling whitelist remove
-                    Log.debug("[Intercept] Player " + target.name() + " is being removed from the whitelist.");
-                    whitelistService.removeWhitelistPlayer(target.id(), target.name());
+                    SyncActions.whitelistRemove(new PlayerRef(target.id(), target.name()));
                 }
 
             } catch (Exception e) {
                 event.setCanceled(true);
-                Log.error("Error handling whitelist add command: " + e.getMessage());
+                Log.error("Error handling whitelist remove command: " + e.getMessage());
             }
         }
         else if (command.startsWith("op ")) {
-            if (!WhitelistSyncCore.CONFIG.syncOpList) {
-                return;
-            }
-
             try {
                 Collection<NameAndId> targets = GameProfileArgument.getGameProfiles(context, "targets");
 
                 for (var target : targets) {
-                    // Custom logic for handling op command
-                    Log.debug("[Intercept] Player " + target.name() + " is being opped.");
-                    whitelistService.addOppedPlayer(target.id(), target.name());
+                    SyncActions.opAdd(new PlayerRef(target.id(), target.name()));
                 }
 
             } catch (Exception e) {
@@ -84,17 +71,11 @@ public class CommandsListener {
             }
         }
         else if (command.startsWith("deop ")) {
-            if (!WhitelistSyncCore.CONFIG.syncOpList) {
-                return;
-            }
-
             try {
                 Collection<NameAndId> targets = GameProfileArgument.getGameProfiles(context, "targets");
 
                 for (var target : targets) {
-                    // Custom logic for handling deop command
-                    Log.debug("[Intercept] Player " + target.name() + " is being deopped.");
-                    whitelistService.removeOppedPlayer(target.id(), target.name());
+                    SyncActions.opRemove(new PlayerRef(target.id(), target.name()));
                 }
 
             } catch (Exception e) {
@@ -103,10 +84,6 @@ public class CommandsListener {
             }
         }
         else if (command.startsWith("ban-ip ")) {
-            if (!WhitelistSyncCore.isBannedIpSyncEnabled()) {
-                return;
-            }
-
             try {
                 String target = StringArgumentType.getString(context, "target");
                 String reason = null;
@@ -126,33 +103,23 @@ public class CommandsListener {
                     }
                 }
 
-                Log.debug("[Intercept] IP " + target + " is being banned.");
-                whitelistService.addBannedIp(target, reason);
+                SyncActions.bannedIpAdd(target, reason);
             } catch (Exception e) {
                 event.setCanceled(true);
                 Log.error("Error handling ban-ip command: " + e.getMessage());
             }
         }
         else if (command.startsWith("pardon-ip ")) {
-            if (!WhitelistSyncCore.isBannedIpSyncEnabled()) {
-                return;
-            }
-
             try {
                 String target = StringArgumentType.getString(context, "target");
 
-                Log.debug("[Intercept] IP " + target + " is being unbanned.");
-                whitelistService.removeBannedIp(target);
+                SyncActions.bannedIpRemove(target);
             } catch (Exception e) {
                 event.setCanceled(true);
                 Log.error("Error handling pardon-ip command: " + e.getMessage());
             }
         }
         else if (command.startsWith("ban ")) {
-            if (!WhitelistSyncCore.isBannedPlayerSyncEnabled()) {
-                return;
-            }
-
             try {
                 Collection<NameAndId> targets = GameProfileArgument.getGameProfiles(context, "targets");
                 String reason = null;
@@ -163,30 +130,20 @@ public class CommandsListener {
                 }
 
                 for (var target : targets) {
-                    // Custom logic for handling ban command
-                    Log.debug("[Intercept] Player " + target.name() + " is being banned. Reason: " + (reason != null ? reason : "No reason provided."));
-                    whitelistService.addBannedPlayer(target.id(), target.name(), reason);
+                    SyncActions.bannedPlayerAdd(new PlayerRef(target.id(), target.name()), reason);
                 }
-
             } catch (Exception e) {
                 event.setCanceled(true);
                 Log.error("Error handling ban command: " + e.getMessage());
             }
         }
         else if (command.startsWith("pardon ")) {
-            if (!WhitelistSyncCore.isBannedPlayerSyncEnabled()) {
-                return;
-            }
-
             try {
                 Collection<NameAndId> targets = GameProfileArgument.getGameProfiles(context, "targets");
 
                 for (var target : targets) {
-                    // Custom logic for handling pardon command
-                    Log.debug("[Intercept] Player " + target.name() + " is being unbanned.");
-                    whitelistService.removeBannedPlayer(target.id(), target.name());
+                    SyncActions.bannedPlayerRemove(new PlayerRef(target.id(), target.name()));
                 }
-
             } catch (Exception e) {
                 event.setCanceled(true);
                 Log.error("Error handling pardon command: " + e.getMessage());
