@@ -48,6 +48,10 @@ var shadeRelocateGroup = 'net.rmnad.core.shade'
 shadowJar {
     dependencies {
         exclude(dependency('org.jetbrains:annotations'))
+        // Compile-time-only annotations. Embedded unrelocated they become a
+        // second JPMS module exporting org.checkerframework.* on NeoForge
+        // (which ships its own copy) -> ResolutionException at server boot.
+        exclude(dependency('org.checkerframework:checker-qual'))
     }
     relocate('okhttp3', "${shadeRelocateGroup}.okhttp3")
     relocate('com.microsoft', "${shadeRelocateGroup}.com.microsoft")
@@ -68,6 +72,13 @@ shadowJar {
     // breaking NeoForge 26.2 coremods (they call fromJson(Reader, TypeToken), added
     // in Gson 2.10). Relocate signalr's copy so it can't win the classpath.
     relocate('com.google.gson', "${shadeRelocateGroup}.com.google.gson")
+
+    // mysql-connector's protobuf-java: vanilla MC ships protobuf-lite as a
+    // JPMS module since ~1.20.2 -> duplicate package export kills the server.
+    relocate('com.google.protobuf', "${shadeRelocateGroup}.com.google.protobuf")
+    // plexus comes in transitively via maven-artifact; keep it out of the way
+    // of any loader/mod that bundles its own copy.
+    relocate('org.codehaus.plexus', "${shadeRelocateGroup}.org.codehaus.plexus")
 
     // org.sqlite must stay unrelocated: the bundled native libraries
     // (sqlitejdbc.dll/.so/.dylib) look their Java callbacks up by original
