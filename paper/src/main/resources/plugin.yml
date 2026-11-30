@@ -1,0 +1,19 @@
+# Paper/Purpur 1.21+ only — older servers use the universal bukkit jar.
+# Same plugin name as the bukkit jar so both share plugins/WhitelistSync2/
+# for config and can't be installed side-by-side.
+name: WhitelistSync2
+version: ${version}
+api-version: '1.21'
+main: net.rmnad.whitelistsyncplugin.WhitelistSync2PaperPlugin
+description: ${mod_description}
+author: ${mod_authors}
+load: POSTWORLD
+commands:
+  wl:
+    description: Whitelist Sync commands
+    usage: /wl <sync|push|restart> [whitelist|ops|banned-players|banned-ips]
+    permission: whitelistsync2.admin
+permissions:
+  whitelistsync2.admin:
+    description: Allows use of the /wl commands
+    default: op

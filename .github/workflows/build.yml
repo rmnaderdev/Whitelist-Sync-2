@@ -22,7 +22,7 @@ jobs:
       - name: generate project matrix
         id: gen
         run: |
-          projects=$(awk -F= '/^[a-z]+=/{n=split($2,v,","); for(i=1;i<=n;i++) print $1"-"v[i]}' versions.properties)
+          projects=$(awk -F= '/^[a-z]+=/{n=split($2,v,","); for(i=1;i<=n;i++) print ($1=="bukkit"||$1=="paper") ? $1 : $1"-"v[i]}' versions.properties)
           json=$(printf '%s\n' $projects | sed 's/.*/"&"/' | paste -sd, -)
           echo "projects=[$json]" >> "$GITHUB_OUTPUT"
           echo "Matrix: [$json]"

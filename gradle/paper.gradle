@@ -1,0 +1,96 @@
+// Shared Paper build logic, applied from the single `paper/` subproject.
+// One module covers Paper + Purpur (Purpur is a Paper fork and exposes the
+// same extended API). Unlike bukkit/, this module compiles against the modern
+// paper-api for Paper-exclusive features (profile bans with uuid+name,
+// adventure components).
+//
+// Targets Paper 1.21+ (api-version '1.21') — older Paper releases and all
+// Spigot/legacy versions use the universal `bukkit` jar instead.
+
+version = project.mod_version
+group = project.mod_group_id
+
+println "Java: ${System.getProperty 'java.version'}, JVM: ${System.getProperty 'java.vm.version'} (${System.getProperty 'java.vendor'}), Arch: ${System.getProperty 'os.arch'} [paper release=21]"
+
+ext.buildNumber = System.getenv().BUILD_NUMBER ?: "Dev"
+
+repositories {
+    maven { url 'https://repo.papermc.io/repository/maven-public/' }
+}
+
+configurations {
+    shade
+    implementation.extendsFrom shade
+}
+
+dependencies {
+    // paper-api publishes only snapshots, even for releases
+    compileOnly 'io.papermc.paper:paper-api:1.21.8-R0.1-SNAPSHOT'
+
+    // Core library (shaded into the plugin jar)
+    shade project(path: ':WhitelistSyncCore', configuration: 'shadow')
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.encoding = 'UTF-8'
+}
+
+// Listener/command/logger/plugin wiring shared with the bukkit/ module —
+// per-module sources only hold ServerControl, the plugin subclass and plugin.yml.
+sourceSets.main.java.srcDir "$rootDir/bukkit-common/java"
+
+processResources {
+    filesMatching(['plugin.yml']) {
+        expand 'version': project.version,
+               'mod_name': project.mod_name,
+               'mod_description': project.mod_description,
+               'mod_authors': project.mod_authors
+    }
+}
+
+shadowJar {
+    archiveBaseName = "WhitelistSync"
+    archiveClassifier = "paper"
+    destinationDirectory = file '../target'
+    configurations = [project.configurations.shade]
+    // Keep META-INF/services entries from the embedded core jar (JDBC driver
+    // auto-registration relies on them).
+    mergeServiceFiles()
+}
+assemble.dependsOn shadowJar
+
+artifacts {
+    archives shadowJar
+}
+
+def changeLogProvider = rootProject.providers.fileContents(
+        rootProject.layout.projectDirectory.file("CHANGELOG.md")
+).asText
+
+unifiedPublishing {
+    project {
+        changelog = changeLogProvider.present ? changeLogProvider.get() : "No changelog."
+        releaseType = "release"
+        // Paper-family only — Spigot users take the bukkit jar.
+        gameLoaders = ["paper", "purpur"]
+        gameVersions = ["1.21", "1.21.1", "1.21.4", "1.21.8", "1.21.11"]
+
+        mainPublication tasks.shadowJar
+
+        // No CurseForge block: Bukkit plugins live in a separate CF game section
+        // and would need their own project id.
+        var mrToken = System.getenv("MODRINTH_TOKEN")
+        System.println("Modrinth token: ${mrToken != null}")
+        if (mrToken != null && System.getenv("GITHUB_REF")?.startsWith("refs/tags/")) {
+            modrinth {
+                token = mrToken
+                id = "DcCsQ8S5"
+                displayName = "Whitelist Sync (Paper/Purpur)"
+                version = "${project.version}-paper"
+            }
+        } else {
+            System.out.println("Modrinth publication skipped.")
+        }
+    }
+}

@@ -1,0 +1,106 @@
+// Shared Bukkit build logic, applied from the single `bukkit/` subproject.
+// One module covers Spigot, Paper, Purpur and every other Bukkit fork — they all
+// share the Bukkit plugin API, which (unlike Mojang internals) stays stable
+// across MC versions, so no per-version modules are needed.
+//
+// Compat strategy for legacy coverage (down to MC 1.8 / Java 8):
+//   * compileOnly against the OLDEST supported API (spigot-api 1.8.8) so no
+//     reference to a newer method/class can sneak in
+//   * --release 8 bytecode for plugin + embedded core (release, not
+//     source/target, so newer JDK APIs fail at compile time)
+
+version = project.mod_version
+group = project.mod_group_id
+
+println "Java: ${System.getProperty 'java.version'}, JVM: ${System.getProperty 'java.vm.version'} (${System.getProperty 'java.vendor'}), Arch: ${System.getProperty 'os.arch'} [bukkit release=8]"
+
+ext.buildNumber = System.getenv().BUILD_NUMBER ?: "Dev"
+
+repositories {
+    // spigot-api is only published to the Spigot nexus (snapshots only, even for releases)
+    maven { url 'https://hub.spigotmc.org/nexus/content/repositories/snapshots/' }
+    maven { url 'https://oss.sonatype.org/content/repositories/snapshots' }
+}
+
+configurations {
+    shade
+    implementation.extendsFrom shade
+}
+
+dependencies {
+    // bungeecord-chat's ancient 1.8 snapshot was purged from public repos and
+    // the plugin never touches chat components anyway — cut it from the graph.
+    compileOnly('org.spigotmc:spigot-api:1.8.8-R0.1-SNAPSHOT') {
+        exclude group: 'net.md-5', module: 'bungeecord-chat'
+    }
+
+    // Core library (shaded into the plugin jar)
+    shade project(path: ':WhitelistSyncCore', configuration: 'shadow')
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 8
+    options.encoding = 'UTF-8'
+}
+
+// Listener/command/logger/plugin wiring shared with the paper/ module —
+// per-module sources only hold ServerControl, the plugin subclass and plugin.yml.
+sourceSets.main.java.srcDir "$rootDir/bukkit-common/java"
+
+processResources {
+    filesMatching(['plugin.yml']) {
+        expand 'version': project.version,
+               'mod_name': project.mod_name,
+               'mod_description': project.mod_description,
+               'mod_authors': project.mod_authors
+    }
+}
+
+shadowJar {
+    archiveBaseName = "WhitelistSync"
+    archiveClassifier = "bukkit"
+    destinationDirectory = file '../target'
+    configurations = [project.configurations.shade]
+    // Keep META-INF/services entries from the embedded core jar (JDBC driver
+    // auto-registration relies on them).
+    mergeServiceFiles()
+}
+assemble.dependsOn shadowJar
+
+artifacts {
+    archives shadowJar
+}
+
+def changeLogProvider = rootProject.providers.fileContents(
+        rootProject.layout.projectDirectory.file("CHANGELOG.md")
+).asText
+
+unifiedPublishing {
+    project {
+        changelog = changeLogProvider.present ? changeLogProvider.get() : "No changelog."
+        releaseType = "release"
+        // One jar for every Bukkit-based loader.
+        gameLoaders = ["bukkit", "spigot", "paper", "purpur"]
+        // Last patch release of each supported minor line (1.8 through latest).
+        gameVersions = ["1.8.8", "1.9.4", "1.10.2", "1.11.2", "1.12.2", "1.13.2", "1.14.4",
+                        "1.15.2", "1.16.5", "1.17.1", "1.18.2", "1.19.4", "1.20.6", "1.21.1",
+                        "1.21.4", "1.21.8", "1.21.11"]
+
+        mainPublication tasks.shadowJar
+
+        // No CurseForge block: Bukkit plugins live in a separate CF game section
+        // and would need their own project id.
+        var mrToken = System.getenv("MODRINTH_TOKEN")
+        System.println("Modrinth token: ${mrToken != null}")
+        if (mrToken != null && System.getenv("GITHUB_REF")?.startsWith("refs/tags/")) {
+            modrinth {
+                token = mrToken
+                id = "DcCsQ8S5"
+                displayName = "Whitelist Sync (Bukkit/Spigot/Paper/Purpur)"
+                version = "${project.version}-bukkit"
+            }
+        } else {
+            System.out.println("Modrinth publication skipped.")
+        }
+    }
+}
