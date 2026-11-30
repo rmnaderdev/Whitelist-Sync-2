@@ -2,11 +2,15 @@ description = "WhitelistSyncCore"
 
 group = mod_group_id + ".core"
 
-java {
-    // Every consumer (Fabric/NeoForge) is Java 21+, so there is no longer a reason
-    // to target Java 8 (the Forge 1.16.5 module that required it has been removed).
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
+// The bukkit module shades this jar into a plugin that must also load on
+// legacy servers (MC 1.8+ running on Java 8 JVMs), so the core is the
+// lowest-common-denominator artifact: source and all shaded dependencies must
+// stay Java 8 compatible. `--release 8` (not just source/target) is what
+// actually rejects newer JDK APIs at compile time.
+// Modern Java is still allowed in the fabric-*/neoforge-* modules — they only
+// embed this bytecode, and every JVM can run older bytecode.
+tasks.withType(JavaCompile).configureEach {
+    options.release = 8
 }
 
 configurations {

@@ -14,6 +14,7 @@ import net.rmnad.core.models.BannedPlayer;
 import net.rmnad.core.models.OppedPlayer;
 import net.rmnad.core.models.WhitelistedPlayer;
 
+import java.io.UnsupportedEncodingException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.sql.*;
@@ -50,7 +51,13 @@ public class PostgreSqlService implements BaseService {
 
         String ip = WhitelistSyncCore.CONFIG.postgresIp;
         int port = WhitelistSyncCore.CONFIG.postgresPort;
-        String dbName = URLEncoder.encode(WhitelistSyncCore.CONFIG.postgresDbName, StandardCharsets.UTF_8);
+        String dbName;
+        try {
+            dbName = URLEncoder.encode(WhitelistSyncCore.CONFIG.postgresDbName, StandardCharsets.UTF_8.name());
+        } catch (UnsupportedEncodingException e) {
+            // UTF-8 is guaranteed on every JVM, so this can never happen.
+            throw new IllegalStateException(e);
+        }
         this.schema = WhitelistSyncCore.CONFIG.postgresSchema;
         this.url = "jdbc:postgresql://" + ip + ":" + port + "/" + dbName
                 + "?sslmode=" + (WhitelistSyncCore.CONFIG.postgresUseSsl ? "require" : "disable");
