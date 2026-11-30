@@ -62,9 +62,12 @@ public class SqLiteService implements BaseService {
         try {
             URL location = SqLiteService.class.getProtectionDomain().getCodeSource().getLocation();
             if (location != null && "file".equals(location.getProtocol())) {
-                // parent null -> bootstrap only, so org.sqlite resolves solely
-                // from our jar and java.sql.* comes from the JDK (shared types).
-                URLClassLoader loader = new URLClassLoader(new URL[] { location }, null);
+                // Parent = platform classloader on Java 9+ (java.sql lives
+                // there, not in bootstrap), extension classloader on Java 8
+                // (delegates to bootstrap rt.jar) — either way it resolves
+                // java.sql.* but never the server's bundled org.sqlite.
+                ClassLoader platformParent = ClassLoader.getSystemClassLoader().getParent();
+                URLClassLoader loader = new URLClassLoader(new URL[] { location }, platformParent);
                 sqliteDriver = (Driver) Class.forName("org.sqlite.JDBC", true, loader)
                         .getDeclaredConstructor().newInstance();
             }
