@@ -26,8 +26,8 @@ loom {
 }
 
 // Shared source of truth for the files that are identical across every fabric version.
-sourceSets.main.java.srcDir "$rootDir/fabric-common/java"
-sourceSets.main.resources.srcDir "$rootDir/fabric-common/resources"
+sourceSets.main.java.srcDir "$rootDir/common/fabric/java"
+sourceSets.main.resources.srcDir "$rootDir/common/fabric/resources"
 
 configurations {
     shade

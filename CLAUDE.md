@@ -52,7 +52,7 @@ Two strategies, selected by config:
 
 ### Multi-version layout (IMPORTANT)
 
-Each `fabric-<mcver>` / `neoforge-<mcver>` is a separate Gradle subproject. Because Mojang changes APIs almost every point release, the setup is deliberately split into **shared** vs **per-version** parts. Know which bucket a file is in before editing:
+Each `fabric-<mcver>` / `neoforge-<mcver>` is a separate Gradle subproject living in `<loader>/<mcver>/` (project name keeps the `<loader>-<mcver>` form via projectDir mapping in settings.gradle). Because Mojang changes APIs almost every point release, the setup is deliberately split into **shared** vs **per-version** parts. Know which bucket a file is in before editing:
 
 **Shared build logic** — `gradle/fabric.gradle`, `gradle/neoforge.gradle`.
 Each subproject `build.gradle` is only a `plugins {}` block + `apply from: "$rootDir/gradle/<loader>.gradle"`. The shared script reads per-version values and a generation flag from that subproject's `gradle.properties`:
@@ -60,8 +60,8 @@ Each subproject `build.gradle` is only a `plugins {}` block + `apply from: "$roo
 - NeoForge: `java_version=21|25`; `parchment{}` is applied only when `parchment_mappings_version` is set.
 
 **Shared sources** (byte-identical across all versions) — edit these ONCE:
-- `fabric-common/` — `WhitelistSync2`, `FabricLogger`, `logo.webp`
-- `neoforge-common/` — `WhitelistSync2`, `ForgeLogger`, `neoforge.mods.toml`, `pack.mcmeta`
+- `common/fabric/` — `WhitelistSync2`, `FabricLogger`, `logo.webp`
+- `common/neoforge/` — `WhitelistSync2`, `ForgeLogger`, `neoforge.mods.toml`, `pack.mcmeta`
 
 **Per-version sources** (genuinely differ per MC version — kept in each subproject's own `src/`) — a fix here may need repeating across the affected versions:
 - Fabric: `ServerControl`, `WhitelistSyncCommands`, `mixin/MinecraftCommandMixins`, `fabric.mod.json`, `whitelistsync2.mixins.json`
@@ -69,7 +69,7 @@ Each subproject `build.gradle` is only a `plugins {}` block + `apply from: "$roo
 
 **Bukkit-family plugins** — `bukkit/` and `paper/` are single modules (no versions): the Bukkit API is stable across MC releases, so plain `compileOnly` + shaded core produces one jar each — no per-version modules. `bukkit/` compiles against `spigot-api:1.8.8` + `--release 8` for Spigot/Paper/Purpur 1.8 through latest (no `api-version` in plugin.yml, pre-1.13 compat). `paper/` compiles against `paper-api:1.21.8` + `--release 21`, declares `api-version: '1.21'`, and uses Paper-exclusive APIs (`ProfileBanList` profile bans storing uuid+name, adventure kicks) for Paper/Purpur 1.21+.
 
-`bukkit-common/java/` holds the sources shared by both modules (plugin wiring `AbstractWhitelistSyncPlugin`, `CommandListener`, `WhitelistSyncCommand`, `BukkitLogger`) — each module only provides its `IServerControl` impl, a thin plugin subclass, and `plugin.yml`. Both `*ServerControl`s marshal every `IServerControl` call onto the main thread (`callSyncMethod` — Bukkit API is not thread-safe, unlike the loaders). Vanilla command interception uses `PlayerCommandPreprocessEvent`/`ServerCommandEvent`; `/wl` is a `plugin.yml` command. Both jars share plugin name `WhitelistSync2` (same `plugins/WhitelistSync2/` config folder, can't co-install). settings.gradle includes them for `mc=latest|all|<module>`; versions.properties carries `universal` markers for the CI matrix.
+`common/bukkit/java/` holds the sources shared by both modules (plugin wiring `AbstractWhitelistSyncPlugin`, `CommandListener`, `WhitelistSyncCommand`, `BukkitLogger`) — each module only provides its `IServerControl` impl, a thin plugin subclass, and `plugin.yml`. Both `*ServerControl`s marshal every `IServerControl` call onto the main thread (`callSyncMethod` — Bukkit API is not thread-safe, unlike the loaders). Vanilla command interception uses `PlayerCommandPreprocessEvent`/`ServerCommandEvent`; `/wl` is a `plugin.yml` command. Both jars share plugin name `WhitelistSync2` (same `plugins/WhitelistSync2/` config folder, can't co-install). settings.gradle includes them for `mc=latest|all|<module>`; versions.properties carries `universal` markers for the CI matrix.
 
 ### Adding a new MC version
 

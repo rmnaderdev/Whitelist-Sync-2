@@ -21,13 +21,13 @@ Pick the closest existing module (same era / same `fabric_gen` / `java_version`)
 ```
 This copies the module, rewrites `minecraft_version*`, and appends to `versions.properties` (last entry = latest, keep ordering oldest -> newest).
 
-## 3. Update `<loader>-<new>/gradle.properties`
+## 3. Update `<loader>/<new>/gradle.properties`
 - Fabric: `yarn_mappings` (yarn gen only), `loader_version`, `fabric_version`, `fabric_gen`. Update `fabric.mod.json` (`java`, `minecraft` constraints) if needed.
 - NeoForge: `neo_version`, `neo_version_range`, `minecraft_version_range`, `loader_version_range`, `java_version` (21 or 25), `parchment_*` (remove if unavailable).
 - If the Java generation changes, check `gradle/fabric.gradle` / `gradle/neoforge.gradle` and the plugin versions in `settings.gradle` still apply. Keep each module's `build.gradle` as plugins + `apply from`.
 
 ## 4. Fix per-version sources
-Shared code lives in `fabric-common/` and `neoforge-common/` (edit once, never copy). The `bukkit/` and `paper/` modules need nothing per version — they are single universal modules sharing `bukkit-common/java/`. Only these differ per version:
+Shared code lives in `common/fabric/` and `common/neoforge/` (edit once, never copy). The `bukkit/` and `paper/` modules need nothing per version — they are single universal modules sharing `common/bukkit/java/`. Only these differ per version:
 - Fabric: `ServerControl`, `WhitelistSyncCommands`, `mixin/MinecraftCommandMixins`, `whitelistsync2.mixins.json`, `fabric.mod.json`
 - NeoForge: `ServerControl`, `WhitelistSyncCommands`, `CommandsListener`
 Build, then fix compile errors by comparing with the nearest older module (`git diff --no-index <older>/src <new>/src`) and upstream API changes. If a shared-source change is required, ensure other versions still compile.

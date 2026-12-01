@@ -83,5 +83,14 @@ if (selectedModules.isEmpty()) {
     throw new GradleException("mc='${selector}' matched no modules. See versions.properties for valid versions.")
 }
 
-selectedModules.each { include ":${it}" }
+// Versioned modules live in <loader>/<mc>/ (project name stays <loader>-<mc>,
+// so -Pmc, CI matrix and task paths are unchanged). Single-module projects
+// (bukkit, paper, WhitelistSyncCore) keep their own root-level dirs.
+selectedModules.each {
+    include ":${it}"
+    def m = (it =~ /^(fabric|neoforge)-(.+)$/)
+    if (m.matches()) {
+        project(":${it}").projectDir = file("${m[0][1]}/${m[0][2]}")
+    }
+}
 println "Whitelist Sync 2 modules: ${selectedModules.join(', ')}  (mc=${selector})"

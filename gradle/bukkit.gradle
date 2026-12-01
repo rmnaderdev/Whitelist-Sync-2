@@ -45,7 +45,7 @@ tasks.withType(JavaCompile).configureEach {
 
 // Listener/command/logger/plugin wiring shared with the paper/ module —
 // per-module sources only hold ServerControl, the plugin subclass and plugin.yml.
-sourceSets.main.java.srcDir "$rootDir/bukkit-common/java"
+sourceSets.main.java.srcDir "$rootDir/common/bukkit/java"
 
 processResources {
     filesMatching(['plugin.yml']) {
