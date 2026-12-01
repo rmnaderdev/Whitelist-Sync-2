@@ -58,7 +58,7 @@ processResources {
 
 shadowJar {
     archiveBaseName = "WhitelistSync"
-    archiveClassifier = "bukkit"
+    archiveClassifier = "bukkit-universal"
     destinationDirectory = file "$rootDir/target"
     configurations = [project.configurations.shade]
     // Keep META-INF/services entries from the embedded core jar (JDBC driver
@@ -81,10 +81,11 @@ unifiedPublishing {
         releaseType = "release"
         // One jar for every Bukkit-based loader.
         gameLoaders = ["bukkit", "spigot", "paper", "purpur"]
-        // Last patch release of each supported minor line (1.8 through latest).
-        gameVersions = ["1.8.8", "1.9.4", "1.10.2", "1.11.2", "1.12.2", "1.13.2", "1.14.4",
+        // Last patch release of each supported minor line (1.7.10 through latest —
+        // verified end-to-end on real Paper servers 1.7.10 .. 26.3).
+        gameVersions = ["1.7.10", "1.8.8", "1.9.4", "1.10.2", "1.11.2", "1.12.2", "1.13.2", "1.14.4",
                         "1.15.2", "1.16.5", "1.17.1", "1.18.2", "1.19.4", "1.20.6", "1.21.1",
-                        "1.21.4", "1.21.8", "1.21.11"]
+                        "1.21.4", "1.21.8", "1.21.11", "26.1.2", "26.2", "26.3"]
 
         mainPublication tasks.shadowJar
 
@@ -97,7 +98,7 @@ unifiedPublishing {
                 token = mrToken
                 id = "DcCsQ8S5"
                 displayName = "Whitelist Sync (Bukkit/Spigot/Paper/Purpur)"
-                version = "${project.version}-bukkit"
+                version = "${project.version}-bukkit-universal"
             }
         } else {
             System.out.println("Modrinth publication skipped.")

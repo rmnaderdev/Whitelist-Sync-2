@@ -51,7 +51,7 @@ processResources {
 
 shadowJar {
     archiveBaseName = "WhitelistSync"
-    archiveClassifier = "paper"
+    archiveClassifier = "paper-universal"
     destinationDirectory = file "$rootDir/target"
     configurations = [project.configurations.shade]
     // Keep META-INF/services entries from the embedded core jar (JDBC driver
@@ -87,7 +87,7 @@ unifiedPublishing {
                 token = mrToken
                 id = "DcCsQ8S5"
                 displayName = "Whitelist Sync (Paper/Purpur)"
-                version = "${project.version}-paper"
+                version = "${project.version}-paper-universal"
             }
         } else {
             System.out.println("Modrinth publication skipped.")
