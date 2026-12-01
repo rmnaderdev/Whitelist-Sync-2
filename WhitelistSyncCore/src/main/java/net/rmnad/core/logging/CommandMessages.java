@@ -2,6 +2,19 @@ package net.rmnad.core.logging;
 
 public class CommandMessages {
 
+    // /wl command responses (shared by SyncCommands across all platforms)
+    public static final String SERVICE_NOT_READY = "Whitelist service is not initialized, please check console for details.";
+    public static final String SYNC_DB_ERROR = "Error syncing whitelist database, please check console for details.";
+    public static final String PUSH_DB_ERROR = "Error pushing local whitelist to database, please check console for details.";
+    public static final String SYNC_WHITELIST_OK = "Local whitelist up to date with database.";
+    public static final String SYNC_OPS_OK = "Local op list up to date with database.";
+    public static final String SYNC_BANNED_PLAYERS_OK = "Local banned players up to date with database.";
+    public static final String SYNC_BANNED_IPS_OK = "Local banned ips up to date with database.";
+    public static final String PUSH_WHITELIST_OK = "Pushed local whitelist to database.";
+    public static final String PUSH_OPS_OK = "Pushed local op list to database.";
+    public static final String PUSH_BANNED_PLAYERS_OK = "Pushed local banned players to database.";
+    public static final String PUSH_BANNED_IPS_OK = "Pushed local banned ips to database.";
+
     public static String AddedToWhitelist(String playerName) {
         return String.format("Added %s to whitelist database.", playerName);
     }

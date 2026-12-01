@@ -1,0 +1,18 @@
+# No `api-version` key — it only exists since 1.13 and the plugin targets 1.8+.
+# (Omitting it flags the plugin "legacy" on 1.13+, which is fine: no 1.13+
+# material/block API is used.)
+name: WhitelistSync2
+version: ${version}
+main: net.rmnad.whitelistsyncplugin.WhitelistSync2Plugin
+description: ${mod_description}
+author: ${mod_authors}
+load: POSTWORLD
+commands:
+  wl:
+    description: Whitelist Sync commands
+    usage: /wl <sync|push|restart> [whitelist|ops|banned-players|banned-ips]
+    permission: whitelistsync2.admin
+permissions:
+  whitelistsync2.admin:
+    description: Allows use of the /wl commands
+    default: op
