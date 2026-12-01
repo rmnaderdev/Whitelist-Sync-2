@@ -94,7 +94,7 @@ jar {
 shadowJar {
     archiveBaseName = "WhitelistSync"
     archiveClassifier = "neoforge-${minecraft_version}"
-    destinationDirectory = file '../target'
+    destinationDirectory = file "$rootDir/target"
     configurations = [project.configurations.shade]
 }
 assemble.dependsOn shadowJar

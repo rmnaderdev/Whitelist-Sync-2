@@ -87,7 +87,7 @@ if (isMojmap) {
         configurations = [project.configurations.shade]
         archiveBaseName = "WhitelistSync"
         archiveClassifier = "fabric-${minecraft_version}"
-        destinationDirectory = file '../target'
+        destinationDirectory = file "$rootDir/target"
     }
 } else {
     // loom-remap: shade first (dev namespace), then remap to the distribution namespace.
@@ -99,7 +99,7 @@ if (isMojmap) {
         dependsOn shadowJar
         archiveBaseName = "WhitelistSync"
         archiveClassifier = "fabric-${minecraft_version}"
-        destinationDirectory = file '../target'
+        destinationDirectory = file "$rootDir/target"
     }
 }
 

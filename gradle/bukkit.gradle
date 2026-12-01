@@ -59,7 +59,7 @@ processResources {
 shadowJar {
     archiveBaseName = "WhitelistSync"
     archiveClassifier = "bukkit"
-    destinationDirectory = file '../target'
+    destinationDirectory = file "$rootDir/target"
     configurations = [project.configurations.shade]
     // Keep META-INF/services entries from the embedded core jar (JDBC driver
     // auto-registration relies on them).
