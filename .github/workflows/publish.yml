@@ -42,8 +42,10 @@ jobs:
 
   # Build every project first (no tokens). The publish job only starts if ALL
   # builds succeed, so a failed build never leaves partial releases behind.
+  # Intentionally not gated on verify-tokens: jars feed the GitHub release,
+  # which should still be created even if a publish token has expired.
   build:
-    needs: [matrix, verify-tokens]
+    needs: [matrix]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -77,8 +79,42 @@ jobs:
           ./gradlew :${{ matrix.project }}:build -Pmc=${{ matrix.project }} --stacktrace
           -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64,JAVA_HOME_25_X64,JAVA_HOME_21_ARM64,JAVA_HOME_25_ARM64
 
-  publish:
+      # Hand jars to the release job below — GitHub release assets are the
+      # only downloadable build output (artifacts expire, releases persist).
+      - name: upload ${{ matrix.project }} jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: WhitelistSync-${{ matrix.project }}
+          path: target/WhitelistSync-*.jar
+          compression-level: 0
+          if-no-files-found: error
+
+  # Attach all built jars to a GitHub release on the pushed tag. Runs parallel
+  # to the publish job — a Modrinth/CurseForge outage must not block the
+  # release and vice versa.
+  release:
     needs: [matrix, build]
+    runs-on: ubuntu-latest
+    # Only tag pushes produce a release; workflow_dispatch skips this job.
+    if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: write
+    steps:
+      - name: download all jars
+        uses: actions/download-artifact@v4
+        with:
+          path: release-jars
+          merge-multiple: true
+
+      - name: create GitHub release with all jars
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          gh release create "${GITHUB_REF_NAME}" release-jars/WhitelistSync-*.jar
+          --title "${GITHUB_REF_NAME}" --verify-tag --generate-notes
+
+  publish:
+    needs: [matrix, build, verify-tokens]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
