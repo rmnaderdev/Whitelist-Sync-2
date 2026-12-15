@@ -43,9 +43,28 @@ public class BukkitServerControl implements IServerControl {
         }
     }
 
+    // getOfflinePlayer(uuid) has no name for a player this server has never
+    // seen, which would write a nameless whitelist/ops entry. Use the name
+    // lookup instead when it resolves to the same uuid. Called before
+    // marshalling to the main thread: the name lookup can block on a Mojang request.
+    @SuppressWarnings("deprecation")
+    private static OfflinePlayer resolvePlayer(UUID uuid, String name) {
+        OfflinePlayer byUuid = Bukkit.getOfflinePlayer(uuid);
+        if (byUuid.getName() != null || name == null) return byUuid;
+        OfflinePlayer byName = Bukkit.getOfflinePlayer(name);
+        return uuid.equals(byName.getUniqueId()) ? byName : byUuid;
+    }
+
+    // Name-based bans: OfflinePlayer.setBanned is gone from newer Bukkit APIs,
+    // while the NAME ban list exists from 1.7 through current releases.
+    private static String banName(UUID uuid, String name) {
+        return name != null ? name : Bukkit.getOfflinePlayer(uuid).getName();
+    }
+
     @Override
     public void addWhitelistPlayer(UUID uuid, String name) {
-        runOnMainThread(() -> Bukkit.getOfflinePlayer(uuid).setWhitelisted(true));
+        OfflinePlayer player = resolvePlayer(uuid, name);
+        runOnMainThread(() -> player.setWhitelisted(true));
     }
 
     @Override
@@ -55,7 +74,8 @@ public class BukkitServerControl implements IServerControl {
 
     @Override
     public void addOpPlayer(UUID uuid, String name) {
-        runOnMainThread(() -> Bukkit.getOfflinePlayer(uuid).setOp(true));
+        OfflinePlayer player = resolvePlayer(uuid, name);
+        runOnMainThread(() -> player.setOp(true));
     }
 
     @Override
@@ -66,8 +86,12 @@ public class BukkitServerControl implements IServerControl {
     @Override
     public void addBannedPlayer(UUID uuid, String name, String reason) {
         runOnMainThread(() -> {
-            OfflinePlayer player = Bukkit.getOfflinePlayer(uuid);
-            player.setBanned(true);
+            String banName = banName(uuid, name);
+            if (banName == null) {
+                Log.error("Cannot ban " + uuid + ": no player name known.");
+                return;
+            }
+            Bukkit.getBanList(BanList.Type.NAME).addBan(banName, reason, null, "WhitelistSync2");
 
             // If the player is online, kick them
             Player onlinePlayer = Bukkit.getPlayer(uuid);
@@ -80,7 +104,12 @@ public class BukkitServerControl implements IServerControl {
 
     @Override
     public void removeBannedPlayer(UUID uuid, String name) {
-        runOnMainThread(() -> Bukkit.getOfflinePlayer(uuid).setBanned(false));
+        runOnMainThread(() -> {
+            String banName = banName(uuid, name);
+            if (banName != null) {
+                Bukkit.getBanList(BanList.Type.NAME).pardon(banName);
+            }
+        });
     }
 
     @Override

@@ -7,6 +7,7 @@ import net.rmnad.core.logging.LogMessages;
 import net.rmnad.core.services.VersionChecker;
 import org.bukkit.BanList;
 import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.ban.ProfileBanList;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
@@ -50,9 +51,22 @@ public class PaperServerControl implements IServerControl {
         return Bukkit.getBanList(BanList.Type.PROFILE);
     }
 
+    // getOfflinePlayer(uuid) has no name for a player this server has never
+    // seen, which would write a nameless whitelist/ops entry. Use the name
+    // lookup instead when it resolves to the same uuid. Called before
+    // marshalling to the main thread: the name lookup can block on a Mojang request.
+    @SuppressWarnings("deprecation")
+    private static OfflinePlayer resolvePlayer(UUID uuid, String name) {
+        OfflinePlayer byUuid = Bukkit.getOfflinePlayer(uuid);
+        if (byUuid.getName() != null || name == null) return byUuid;
+        OfflinePlayer byName = Bukkit.getOfflinePlayer(name);
+        return uuid.equals(byName.getUniqueId()) ? byName : byUuid;
+    }
+
     @Override
     public void addWhitelistPlayer(UUID uuid, String name) {
-        runOnMainThread(() -> Bukkit.getOfflinePlayer(uuid).setWhitelisted(true));
+        OfflinePlayer player = resolvePlayer(uuid, name);
+        runOnMainThread(() -> player.setWhitelisted(true));
     }
 
     @Override
@@ -62,7 +76,8 @@ public class PaperServerControl implements IServerControl {
 
     @Override
     public void addOpPlayer(UUID uuid, String name) {
-        runOnMainThread(() -> Bukkit.getOfflinePlayer(uuid).setOp(true));
+        OfflinePlayer player = resolvePlayer(uuid, name);
+        runOnMainThread(() -> player.setOp(true));
     }
 
     @Override
