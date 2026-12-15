@@ -1,16 +1,18 @@
 package net.rmnad.whitelistsyncplugin;
 
+import com.google.common.net.InetAddresses;
+import io.papermc.paper.ban.BanListType;
 import net.kyori.adventure.text.Component;
 import net.rmnad.core.Log;
 import net.rmnad.core.callbacks.IServerControl;
 import net.rmnad.core.logging.LogMessages;
 import net.rmnad.core.services.VersionChecker;
-import org.bukkit.BanList;
 import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
+import org.bukkit.ban.IpBanList;
 import org.bukkit.ban.ProfileBanList;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
-import org.bukkit.profile.PlayerProfile;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -47,27 +49,38 @@ public class PaperServerControl implements IServerControl {
     }
 
     private ProfileBanList profileBanList() {
-        return Bukkit.getBanList(BanList.Type.PROFILE);
+        return Bukkit.getBanList(BanListType.PROFILE);
     }
 
+    private IpBanList ipBanList() {
+        return Bukkit.getBanList(BanListType.IP);
+    }
+
+    // The (uuid, name) resolution happens before marshaling, on the core's
+    // background thread — resolving an uncached name can block on a Mojang
+    // lookup, which must never run on the server thread.
     @Override
     public void addWhitelistPlayer(UUID uuid, String name) {
-        runOnMainThread(() -> Bukkit.getOfflinePlayer(uuid).setWhitelisted(true));
+        OfflinePlayer player = OfflinePlayerResolver.resolve(uuid, name);
+        runOnMainThread(() -> player.setWhitelisted(true));
     }
 
     @Override
     public void removeWhitelistPlayer(UUID uuid, String name) {
-        runOnMainThread(() -> Bukkit.getOfflinePlayer(uuid).setWhitelisted(false));
+        OfflinePlayer player = OfflinePlayerResolver.resolve(uuid, name);
+        runOnMainThread(() -> player.setWhitelisted(false));
     }
 
     @Override
     public void addOpPlayer(UUID uuid, String name) {
-        runOnMainThread(() -> Bukkit.getOfflinePlayer(uuid).setOp(true));
+        OfflinePlayer player = OfflinePlayerResolver.resolve(uuid, name);
+        runOnMainThread(() -> player.setOp(true));
     }
 
     @Override
     public void removeOpPlayer(UUID uuid, String name) {
-        runOnMainThread(() -> Bukkit.getOfflinePlayer(uuid).setOp(false));
+        OfflinePlayer player = OfflinePlayerResolver.resolve(uuid, name);
+        runOnMainThread(() -> player.setOp(false));
     }
 
     @Override
@@ -75,7 +88,7 @@ public class PaperServerControl implements IServerControl {
         runOnMainThread(() -> {
             // Profile bans store uuid + name, unlike the legacy name ban.
             // (Instant) null disambiguates the Instant/Duration overloads.
-            profileBanList().addBan(Bukkit.createPlayerProfile(uuid, name), reason, (Instant) null, "WhitelistSync2");
+            profileBanList().addBan(Bukkit.createProfile(uuid, name), reason, (Instant) null, "WhitelistSync2");
 
             // If the player is online, kick them
             Player onlinePlayer = Bukkit.getPlayer(uuid);
@@ -88,13 +101,15 @@ public class PaperServerControl implements IServerControl {
 
     @Override
     public void removeBannedPlayer(UUID uuid, String name) {
-        runOnMainThread(() -> profileBanList().pardon(Bukkit.createPlayerProfile(uuid, name)));
+        runOnMainThread(() -> profileBanList().pardon(Bukkit.createProfile(uuid, name)));
     }
 
     @Override
     public void addBannedIp(String ip, String reason) {
         runOnMainThread(() -> {
-            Bukkit.getBanList(BanList.Type.IP).addBan(ip, reason, null, "WhitelistSync2");
+            // InetAddresses.forString parses without a DNS lookup; the typed
+            // IpBanList keys on InetAddress rather than String.
+            ipBanList().addBan(InetAddresses.forString(ip), reason, (Instant) null, "WhitelistSync2");
 
             // If any online player connects from this IP, kick them
             for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
@@ -108,7 +123,7 @@ public class PaperServerControl implements IServerControl {
 
     @Override
     public void removeBannedIp(String ip) {
-        runOnMainThread(() -> Bukkit.getBanList(BanList.Type.IP).pardon(ip));
+        runOnMainThread(() -> ipBanList().pardon(InetAddresses.forString(ip)));
     }
 
     @Override
@@ -128,7 +143,7 @@ public class PaperServerControl implements IServerControl {
             // getBukkitVersion() looks like "1.21.8-R0.1-SNAPSHOT" — keep the MC part.
             String minecraftVersion = Bukkit.getBukkitVersion().split("-")[0];
             new VersionChecker().checkVersion(
-                    plugin.getDescription().getVersion(), minecraftVersion);
+                    plugin.getPluginMeta().getVersion(), minecraftVersion);
         } catch (Exception ignore) {}
     }
 }
