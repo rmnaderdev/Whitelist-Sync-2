@@ -27,18 +27,33 @@ public class WhitelistedPlayersFileReader {
 
         // Get Json data
         getWhitelistedPlayersFromFile(serverRootPath).forEach((element) -> {
-            JsonObject record = element.getAsJsonObject();
+            // One malformed entry must not kill the whole file: entries are
+            // parsed independently, and unusable ones are skipped with a
+            // warning. Entries without a name do exist in the wild (written
+            // when a player's name could not be resolved) and vanilla itself
+            // drops them on load, so treating them as absent mirrors server
+            // semantics.
+            try {
+                JsonObject record = element.getAsJsonObject();
 
-            String uuid = record.get("uuid").getAsString();
-            String name = record.get("name").getAsString();
+                if (!record.has("uuid") || !record.has("name")) {
+                    Log.warning("Skipping malformed whitelist.json entry (missing uuid or name): " + element);
+                    return;
+                }
 
-            // Create DTO
-            WhitelistedPlayer whitelistedPlayer = new WhitelistedPlayer();
-            whitelistedPlayer.setUuid(uuid);
-            whitelistedPlayer.setName(name);
+                String uuid = record.get("uuid").getAsString();
+                String name = record.get("name").getAsString();
+
+                // Create DTO
+                WhitelistedPlayer whitelistedPlayer = new WhitelistedPlayer();
+                whitelistedPlayer.setUuid(uuid);
+                whitelistedPlayer.setName(name);
 
 
-            users.add(whitelistedPlayer);
+                users.add(whitelistedPlayer);
+            } catch (RuntimeException e) {
+                Log.warning("Skipping malformed whitelist.json entry: " + element, e);
+            }
         });
 
         return users;

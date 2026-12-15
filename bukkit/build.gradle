@@ -1,0 +1,6 @@
+plugins {
+    id 'me.shedaniel.unified-publishing'
+}
+
+// java + shadow + maven-publish come from root build.gradle's `subprojects` block.
+apply from: "$rootDir/gradle/bukkit.gradle"

@@ -22,10 +22,44 @@ jobs:
       - name: generate project matrix
         id: gen
         run: |
-          projects=$(awk -F= '/^[a-z]+=/{n=split($2,v,","); for(i=1;i<=n;i++) print $1"-"v[i]}' versions.properties)
+          projects=$(awk -F= '/^[a-z]+=/{n=split($2,v,","); for(i=1;i<=n;i++) print ($1=="bukkit"||$1=="paper") ? $1 : $1"-"v[i]}' versions.properties)
           json=$(printf '%s\n' $projects | sed 's/.*/"&"/' | paste -sd, -)
           echo "projects=[$json]" >> "$GITHUB_OUTPUT"
           echo "Matrix: [$json]"
+
+  # Core unit tests run once, not per matrix module — the module builds only
+  # need the core jar, so they never execute its test task themselves.
+  core-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v4
+
+      - name: validate gradle wrapper
+        uses: gradle/actions/wrapper-validation@v4
+
+      - name: set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+
+      - name: make gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: run core unit tests
+        run: ./gradlew :WhitelistSyncCore:test
+
+      - name: publish test results
+        if: always()
+        uses: mikepenz/action-junit-report@v4
+        with:
+          report_paths: 'WhitelistSyncCore/build/test-results/test/*.xml'
 
   build:
     needs: matrix
@@ -73,3 +107,14 @@ jobs:
         run: >-
           ./gradlew :${{ matrix.project }}:build -Pmc=${{ matrix.project }}
           -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64,JAVA_HOME_25_X64,JAVA_HOME_21_ARM64,JAVA_HOME_25_ARM64
+
+      # Keep the produced jar downloadable from the run page — CI otherwise
+      # compiles and throws it away.
+      - name: upload ${{ matrix.project }} jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: WhitelistSync-${{ matrix.project }}
+          # WhitelistSync-*.jar only — the core shadow jar also lands in target/.
+          path: target/WhitelistSync-*.jar
+          compression-level: 0
+          if-no-files-found: error

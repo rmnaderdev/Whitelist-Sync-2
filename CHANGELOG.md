@@ -1,5 +1,26 @@
 # Changelog
 
+## [2.11.0](https://github.com/VimboBot/Whitelist-Sync-2/compare/v2.10.0...v2.11.0) (2026-12-01)
+
+
+### Features
+
+* add bukkit-family plugin modules (Spigot/Paper/Purpur, MC 1.8+) ([eaf574b](https://github.com/VimboBot/Whitelist-Sync-2/commit/eaf574b))
+* centralize platform sync logic in core ([bf66df7](https://github.com/VimboBot/Whitelist-Sync-2/commit/bf66df7))
+
+
+### Bug Fixes
+
+* keep shaded deps from clashing with NeoForge JPMS modules ([f03561f](https://github.com/VimboBot/Whitelist-Sync-2/commit/f03561f))
+* **sqlite:** load bundled driver via isolated classloader ([1daff7c](https://github.com/VimboBot/Whitelist-Sync-2/commit/1daff7c))
+* **sqlite:** use platform/extension parent for isolated driver loader ([a068a05](https://github.com/VimboBot/Whitelist-Sync-2/commit/a068a05))
+
+
+### Code Refactoring
+
+* group versioned modules under `<loader>/<mc>/` directories ([5f3aae2](https://github.com/VimboBot/Whitelist-Sync-2/commit/5f3aae2))
+* make loader modules thin sync adapters ([8a6b844](https://github.com/VimboBot/Whitelist-Sync-2/commit/8a6b844))
+
 ## [2.10.0](https://github.com/rmnaderdev/Whitelist-Sync-2/compare/v2.9.0...v2.10.0) (2026-10-22)
 
 

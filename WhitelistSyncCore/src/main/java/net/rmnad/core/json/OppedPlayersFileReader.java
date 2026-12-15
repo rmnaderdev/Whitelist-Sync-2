@@ -27,21 +27,35 @@ public class OppedPlayersFileReader {
 
         // Get Json data
         getOppedPlayersFromFile(serverRootPath).forEach((element) -> {
-            JsonObject record = element.getAsJsonObject();
+            // Entries are parsed independently so one malformed record cannot
+            // kill the whole file; level/bypassesPlayerLimit are tolerant
+            // because the sync never consumes them (only uuid+name reach the
+            // database).
+            try {
+                JsonObject record = element.getAsJsonObject();
 
-            String uuid = record.get("uuid").getAsString();
-            String name = record.get("name").getAsString();
-            int level = record.get("level").getAsInt();
-            boolean bypassesPlayerLimit = record.get("bypassesPlayerLimit").getAsBoolean();
+                if (!record.has("uuid") || !record.has("name")) {
+                    Log.warning("Skipping malformed ops.json entry (missing uuid or name): " + element);
+                    return;
+                }
 
-            // Create DTO
-            OppedPlayer oppedPlayer = new OppedPlayer();
-            oppedPlayer.setUuid(uuid);
-            oppedPlayer.setName(name);
-            oppedPlayer.setLevel(level);
-            oppedPlayer.setBypassesPlayerLimit(bypassesPlayerLimit);
-            
-            users.add(oppedPlayer);
+                String uuid = record.get("uuid").getAsString();
+                String name = record.get("name").getAsString();
+                int level = record.has("level") ? record.get("level").getAsInt() : 0;
+                boolean bypassesPlayerLimit = record.has("bypassesPlayerLimit")
+                        && record.get("bypassesPlayerLimit").getAsBoolean();
+
+                // Create DTO
+                OppedPlayer oppedPlayer = new OppedPlayer();
+                oppedPlayer.setUuid(uuid);
+                oppedPlayer.setName(name);
+                oppedPlayer.setLevel(level);
+                oppedPlayer.setBypassesPlayerLimit(bypassesPlayerLimit);
+
+                users.add(oppedPlayer);
+            } catch (RuntimeException e) {
+                Log.warning("Skipping malformed ops.json entry: " + element, e);
+            }
         });
 
         return users;

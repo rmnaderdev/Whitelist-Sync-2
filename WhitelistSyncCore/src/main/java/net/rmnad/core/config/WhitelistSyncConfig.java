@@ -85,7 +85,13 @@ public class WhitelistSyncConfig {
     public boolean webSyncBannedIps = false;
 
     public void load() {
-        File configFile = new File("config/whitelistsync2-common.toml");
+        load(new File("config"));
+    }
+
+    // configDir lets non-loader platforms keep their own config convention
+    // (e.g. Bukkit plugins use plugins/<PluginName>/ instead of config/).
+    public void load(File configDir) {
+        File configFile = new File(configDir, "whitelistsync2-common.toml");
         configFile.getParentFile().mkdirs();
 
         config = FileConfig.builder(configFile)
