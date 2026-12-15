@@ -2,11 +2,15 @@ description = "WhitelistSyncCore"
 
 group = mod_group_id + ".core"
 
-java {
-    // Every consumer (Fabric/NeoForge) is Java 21+, so there is no longer a reason
-    // to target Java 8 (the Forge 1.16.5 module that required it has been removed).
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
+// The bukkit module shades this jar into a plugin that must also load on
+// legacy servers (MC 1.8+ running on Java 8 JVMs), so the core is the
+// lowest-common-denominator artifact: source and all shaded dependencies must
+// stay Java 8 compatible. `--release 8` (not just source/target) is what
+// actually rejects newer JDK APIs at compile time.
+// Modern Java is still allowed in the fabric-*/neoforge-* modules — they only
+// embed this bytecode, and every JVM can run older bytecode.
+tasks.withType(JavaCompile).configureEach {
+    options.release = 8
 }
 
 configurations {
@@ -44,6 +48,10 @@ var shadeRelocateGroup = 'net.rmnad.core.shade'
 shadowJar {
     dependencies {
         exclude(dependency('org.jetbrains:annotations'))
+        // Compile-time-only annotations. Embedded unrelocated they become a
+        // second JPMS module exporting org.checkerframework.* on NeoForge
+        // (which ships its own copy) -> ResolutionException at server boot.
+        exclude(dependency('org.checkerframework:checker-qual'))
     }
     relocate('okhttp3', "${shadeRelocateGroup}.okhttp3")
     relocate('com.microsoft', "${shadeRelocateGroup}.com.microsoft")
@@ -65,11 +73,20 @@ shadowJar {
     // in Gson 2.10). Relocate signalr's copy so it can't win the classpath.
     relocate('com.google.gson', "${shadeRelocateGroup}.com.google.gson")
 
-    // Do not relocate SQLite JDBC native loader classes. This breaks it.
-    //    relocate('org.sqlite', "${shadeRelocateGroup}.org.sqlite") {
-    //        exclude 'org.sqlite.SQLiteJDBCLoader*'
-    //        exclude 'org.sqlite.core.NativeDB*'
-    //    }
+    // mysql-connector's protobuf-java: vanilla MC ships protobuf-lite as a
+    // JPMS module since ~1.20.2 -> duplicate package export kills the server.
+    relocate('com.google.protobuf', "${shadeRelocateGroup}.com.google.protobuf")
+    // plexus comes in transitively via maven-artifact; keep it out of the way
+    // of any loader/mod that bundles its own copy.
+    relocate('org.codehaus.plexus', "${shadeRelocateGroup}.org.codehaus.plexus")
+
+    // org.sqlite must stay unrelocated: the bundled native libraries
+    // (sqlitejdbc.dll/.so/.dylib) look their Java callbacks up by original
+    // class name via JNI, which relocation can't rewrite inside binaries.
+    // Server-bundled sqlite-jdbc versions (Paper 1.8.x ships an ancient one)
+    // are instead avoided at runtime — SqLiteService loads the driver through
+    // an isolated classloader.
+    // (Do NOT add relocate('org.sqlite', ...) — it breaks NativeDB lookup.)
 
     archiveBaseName = "WhitelistSyncCore"
     archiveClassifier = ''

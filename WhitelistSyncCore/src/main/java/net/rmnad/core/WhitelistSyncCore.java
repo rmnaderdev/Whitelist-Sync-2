@@ -22,6 +22,10 @@ public class WhitelistSyncCore {
         CONFIG.load();
     }
 
+    public static void LoadConfig(java.io.File configDir) {
+        CONFIG.load(configDir);
+    }
+
     // Whether banned-player syncing is active for the currently selected mode.
     // WEB mode uses the web.* flag; MYSQL/SQLITE use the general syncBanned* flag.
     public static boolean isBannedPlayerSyncEnabled() {
