@@ -106,12 +106,25 @@ jobs:
           path: release-jars
           merge-multiple: true
 
-      - name: create GitHub release with all jars
+      # release-please already creates the release (with changelog notes) for
+      # its tag when the release PR merges — a plain `gh release create` would
+      # collide and fail. Attach to the existing release in that case; only
+      # manually pushed tags still need one created.
+      - name: attach jars to GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: >-
-          gh release create "${GITHUB_REF_NAME}" release-jars/WhitelistSync-*.jar
-          --title "${GITHUB_REF_NAME}" --verify-tag --generate-notes
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            echo "Release exists (release-please) — uploading assets"
+            gh release upload "${GITHUB_REF_NAME}" release-jars/WhitelistSync-*.jar --clobber
+          else
+            echo "No release yet — creating one"
+            # Fall back to uploading in case release-please won the race
+            # after all (its release appeared since the view check above).
+            gh release create "${GITHUB_REF_NAME}" release-jars/WhitelistSync-*.jar \
+              --title "${GITHUB_REF_NAME}" --verify-tag --generate-notes \
+              || gh release upload "${GITHUB_REF_NAME}" release-jars/WhitelistSync-*.jar --clobber
+          fi
 
   publish:
     needs: [matrix, build, verify-tokens]
