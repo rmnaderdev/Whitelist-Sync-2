@@ -37,6 +37,13 @@ dependencies {
 
 test {
     useJUnitPlatform()
+
+    // The vanilla-json file readers resolve ./whitelist.json & co. against the
+    // process working directory. Point tests at a scratch dir so their crafted
+    // server-file fixtures never land in the project tree.
+    File serverRoot = file("$buildDir/test-server-root")
+    serverRoot.mkdirs()
+    workingDir = serverRoot
 }
 
 jar {
