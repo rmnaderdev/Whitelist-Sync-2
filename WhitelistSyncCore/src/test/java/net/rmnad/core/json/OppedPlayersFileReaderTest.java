@@ -40,4 +40,17 @@ class OppedPlayersFileReaderTest {
     void missingFileYieldsEmptyList() {
         assertTrue(OppedPlayersFileReader.getOppedPlayers().isEmpty());
     }
+
+    @Test
+    void missingLevelAndBypassFlagAreTolerated() {
+        // Only uuid+name reach the database; the vanilla-written level and
+        // bypass flag are optional for the sync and must not kill the entry.
+        ServerFiles.write("ops.json", "[{\"uuid\": \"069a79f4-44e9-4726-a5be-fca90e38aaf5\", \"name\": \"Notch\"}]");
+
+        ArrayList<OppedPlayer> players = OppedPlayersFileReader.getOppedPlayers();
+
+        assertEquals(1, players.size());
+        assertEquals("Notch", players.get(0).getName());
+        assertEquals(0, players.get(0).getLevel());
+    }
 }

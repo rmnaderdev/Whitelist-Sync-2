@@ -25,23 +25,35 @@ public class BannedIpsFileReader {
 
         // Get Json data
         getBannedIpsFromFile(serverRootPath).forEach((element) -> {
-            JsonObject record = element.getAsJsonObject();
+            // Entries are parsed independently so one malformed record cannot
+            // kill the whole file; created/source/expires are vanilla-written
+            // constants the sync never consumes, so they are read tolerantly.
+            try {
+                JsonObject record = element.getAsJsonObject();
 
-            String ip = record.get("ip").getAsString();
-            String created = record.get("created").getAsString();
-            String source = record.get("source").getAsString();
-            String expires = record.get("expires").getAsString();
-            String reason = record.has("reason") ? record.get("reason").getAsString() : null;
+                if (!record.has("ip")) {
+                    Log.warning("Skipping malformed banned-ips.json entry (missing ip): " + element);
+                    return;
+                }
 
-            // Create DTO
-            BannedIp bannedPlayer = new BannedIp();
-            bannedPlayer.setIp(ip);
-            bannedPlayer.setCreated(created);
-            bannedPlayer.setSource(source);
-            bannedPlayer.setExpires(expires);
-            bannedPlayer.setReason(reason);
+                String ip = record.get("ip").getAsString();
+                String created = record.has("created") ? record.get("created").getAsString() : null;
+                String source = record.has("source") ? record.get("source").getAsString() : null;
+                String expires = record.has("expires") ? record.get("expires").getAsString() : null;
+                String reason = record.has("reason") ? record.get("reason").getAsString() : null;
 
-            bannedPlayers.add(bannedPlayer);
+                // Create DTO
+                BannedIp bannedPlayer = new BannedIp();
+                bannedPlayer.setIp(ip);
+                bannedPlayer.setCreated(created);
+                bannedPlayer.setSource(source);
+                bannedPlayer.setExpires(expires);
+                bannedPlayer.setReason(reason);
+
+                bannedPlayers.add(bannedPlayer);
+            } catch (RuntimeException e) {
+                Log.warning("Skipping malformed banned-ips.json entry: " + element, e);
+            }
         });
 
         return bannedPlayers;

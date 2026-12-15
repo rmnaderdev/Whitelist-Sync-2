@@ -60,4 +60,17 @@ class BannedPlayersFileReaderTest {
     void missingFileYieldsEmptyList() {
         assertTrue(BannedPlayersFileReader.getBannedPlayers().isEmpty());
     }
+
+    @Test
+    void missingVanillaConstantsAreTolerated() {
+        // created/source/expires are written by vanilla but never consumed by
+        // the sync — foreign tools omitting them must not kill the entry.
+        ServerFiles.write("banned-players.json",
+                "[{\"uuid\": \"069a79f4-44e9-4726-a5be-fca90e38aaf5\", \"name\": \"Notch\", \"reason\": \"x\"}]");
+
+        ArrayList<BannedPlayer> players = BannedPlayersFileReader.getBannedPlayers();
+
+        assertEquals(1, players.size());
+        assertEquals("Notch", players.get(0).getName());
+    }
 }

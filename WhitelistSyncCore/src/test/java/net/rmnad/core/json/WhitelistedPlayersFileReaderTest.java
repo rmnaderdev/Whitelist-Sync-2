@@ -8,7 +8,6 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WhitelistedPlayersFileReaderTest {
@@ -55,17 +54,36 @@ class WhitelistedPlayersFileReaderTest {
     }
 
     @Test
-    void entryWithoutNameCurrentlyThrows() {
-        // Documents a latent fragility found while testing PR #41: entries
-        // without a name field can exist (offline-mode fallback writes them),
-        // and the unconditional getAsString() call propagates an NPE out of
-        // the reader — one bad entry kills the whole pull for every other
-        // entry, because the polling thread can only catch it as a generic
-        // loop failure.
-        ServerFiles.write("whitelist.json",
-                "[{\"uuid\": \"069a79f4-44e9-4726-a5be-fca90e38aaf5\"}]");
+    void entryWithoutNameIsSkippedButValidSiblingsStillLoad() {
+        // Regression test for a crash found while testing PR #41: entries
+        // without a name field exist in the wild (written when a player's
+        // name cannot be resolved), and the unconditional getAsString() used
+        // to throw an NPE out of the reader — one bad entry killed the whole
+        // pull for every other entry. Vanilla drops such entries on load
+        // too, so skipping them mirrors server semantics.
+        ServerFiles.write("whitelist.json", "["
+                + "{\"uuid\": \"069a79f4-44e9-4726-a5be-fca90e38aaf5\"},"
+                + "{\"uuid\": \"61699b2e-d327-4a01-9f1e-0ea8c3f06bc6\", \"name\": \"Dinnerbone\"}"
+                + "]");
 
-        assertThrows(NullPointerException.class,
-                WhitelistedPlayersFileReader::getWhitelistedPlayers);
+        ArrayList<WhitelistedPlayer> players = WhitelistedPlayersFileReader.getWhitelistedPlayers();
+
+        assertEquals(1, players.size());
+        assertEquals("Dinnerbone", players.get(0).getName());
+    }
+
+    @Test
+    void nonObjectArrayElementIsSkippedRatherThanCrashing() {
+        // Hand-edited files can contain anything — e.g. a bare string where
+        // an object belongs. That must not kill the valid entries either.
+        ServerFiles.write("whitelist.json", "["
+                + "\"not an object\","
+                + "{\"uuid\": \"61699b2e-d327-4a01-9f1e-0ea8c3f06bc6\", \"name\": \"Dinnerbone\"}"
+                + "]");
+
+        ArrayList<WhitelistedPlayer> players = WhitelistedPlayersFileReader.getWhitelistedPlayers();
+
+        assertEquals(1, players.size());
+        assertEquals("Dinnerbone", players.get(0).getName());
     }
 }

@@ -25,25 +25,37 @@ public class BannedPlayersFileReader {
 
         // Get Json data
         getBannedPlayersFromFile(serverRootPath).forEach((element) -> {
-            JsonObject record = element.getAsJsonObject();
+            // Entries are parsed independently so one malformed record cannot
+            // kill the whole file; created/source/expires are vanilla-written
+            // constants the sync never consumes, so they are read tolerantly.
+            try {
+                JsonObject record = element.getAsJsonObject();
 
-            String uuid = record.get("uuid").getAsString();
-            String name = record.get("name").getAsString();
-            String created = record.get("created").getAsString();
-            String source = record.get("source").getAsString();
-            String expires = record.get("expires").getAsString();
-            String reason = record.has("reason") ? record.get("reason").getAsString() : null;
+                if (!record.has("uuid") || !record.has("name")) {
+                    Log.warning("Skipping malformed banned-players.json entry (missing uuid or name): " + element);
+                    return;
+                }
 
-            // Create DTO
-            BannedPlayer bannedPlayer = new BannedPlayer();
-            bannedPlayer.setUuid(uuid);
-            bannedPlayer.setName(name);
-            bannedPlayer.setCreated(created);
-            bannedPlayer.setSource(source);
-            bannedPlayer.setExpires(expires);
-            bannedPlayer.setReason(reason);
+                String uuid = record.get("uuid").getAsString();
+                String name = record.get("name").getAsString();
+                String created = record.has("created") ? record.get("created").getAsString() : null;
+                String source = record.has("source") ? record.get("source").getAsString() : null;
+                String expires = record.has("expires") ? record.get("expires").getAsString() : null;
+                String reason = record.has("reason") ? record.get("reason").getAsString() : null;
 
-            bannedPlayers.add(bannedPlayer);
+                // Create DTO
+                BannedPlayer bannedPlayer = new BannedPlayer();
+                bannedPlayer.setUuid(uuid);
+                bannedPlayer.setName(name);
+                bannedPlayer.setCreated(created);
+                bannedPlayer.setSource(source);
+                bannedPlayer.setExpires(expires);
+                bannedPlayer.setReason(reason);
+
+                bannedPlayers.add(bannedPlayer);
+            } catch (RuntimeException e) {
+                Log.warning("Skipping malformed banned-players.json entry: " + element, e);
+            }
         });
 
         return bannedPlayers;
