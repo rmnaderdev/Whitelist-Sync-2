@@ -1,4 +1,46 @@
-# Contributing / local development
+# Contributing
+
+## Contribution policy: a human in the loop
+
+Contributions are welcome, including ones made with AI tools. What this project needs is a person who
+is responsible for each contribution and who does the talking.
+
+### What's fine
+
+- Using AI tools (Copilot, Claude, ChatGPT, etc.) to write, refactor, or debug code.
+- Using AI to draft or summarize an issue or pull request description, **as long as you have read it and
+  it is accurate**. Please mention briefly that the description was AI-assisted.
+- Using AI to help you understand the codebase or a review comment.
+
+### What's required
+
+- **A real person submits and owns the contribution.** You must understand every change you submit, be able
+  to explain why it's there, and have built and tested it yourself (see the commands below; in-game testing
+  is expected for gameplay-facing changes).
+- **All conversation is with you, not a bot.** Replies to review comments, questions, and follow-up
+  discussion on issues and pull requests must be written by you, in your own words. Short and imperfect is
+  far better than polished and generated.
+- **Changes made in response to feedback are reviewed by you** before you push them, even if an AI tool
+  made the edit.
+
+### What's not allowed
+
+- Bots, agents, or automations that open issues or pull requests, or that post comments, replies, or
+  reviews on their own.
+- Pasting AI-generated replies into a review conversation in place of your own response.
+- Submitting changes you haven't read, built, or tested.
+
+### Enforcement
+
+Issues and pull requests that appear to be driven by an unattended bot, or where review feedback is answered
+by generated text, may be closed without further review. Repeated violations may result in being blocked
+from the repository. If you're unsure whether something is OK, ask in the issue or pull request.
+
+Dependency and release automation configured by the maintainer (for example, release-please) is exempt.
+
+---
+
+# Local development
 
 ## Fast setup (IntelliJ IDEA)
 
