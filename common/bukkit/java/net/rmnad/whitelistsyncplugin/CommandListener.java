@@ -10,12 +10,13 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+import org.bukkit.event.server.RemoteServerCommandEvent;
 import org.bukkit.event.server.ServerCommandEvent;
 
 import java.util.Locale;
 
 /**
- * Observes vanilla commands (player + console) and records the changes they
+ * Observes vanilla commands (player, console and RCON) and records the changes they
  * make into the sync database — the Bukkit equivalent of the loader modules'
  * command intercepts. Events are only observed, never cancelled.
  */
@@ -30,6 +31,14 @@ public class CommandListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onServerCommand(ServerCommandEvent event) {
+        handle("/" + event.getCommand(), null);
+    }
+
+    // RCON commands need their own handler: RemoteServerCommandEvent extends
+    // ServerCommandEvent but has a separate HandlerList, so the listener above
+    // never receives them.
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onRemoteCommand(RemoteServerCommandEvent event) {
         handle("/" + event.getCommand(), null);
     }
 
@@ -71,7 +80,7 @@ public class CommandListener implements Listener {
         if (namespace >= 0) command = command.substring(namespace + 1);
         command = command.toLowerCase(Locale.ROOT);
 
-        // player == null means console — always allowed.
+        // player == null means console or RCON — always allowed.
         if (player != null && !canUseCommand(player, command)) return;
 
         switch (command) {
