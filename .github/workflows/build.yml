@@ -27,6 +27,34 @@ jobs:
           echo "projects=[$json]" >> "$GITHUB_OUTPUT"
           echo "Matrix: [$json]"
 
+  # The per-module builds below only consume the core jar and never run its
+  # tests. -Pmc=paper keeps Minecraft out of the configuration (no decompile).
+  core-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v4
+
+      - name: validate gradle wrapper
+        uses: gradle/actions/wrapper-validation@v4
+
+      - name: set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+
+      - name: make gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: run core tests
+        run: ./gradlew :WhitelistSyncCore:test -Pmc=paper
+
   build:
     needs: matrix
     runs-on: ubuntu-latest

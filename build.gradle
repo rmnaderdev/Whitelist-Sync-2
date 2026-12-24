@@ -74,15 +74,17 @@ tasks.register('addMinecraftVersion') {
     }
 }
 
-tasks.register('copyConfigToRun', Copy) {
-    def fileToCopy = file('whitelistsync2-common.toml') // Specify the file to copy
-    subprojects.findAll { subproject ->
-        subproject.name.startsWith('fabric')
-                || subproject.name.startsWith('neoforge')
-    }.each { subproject ->
-        copy {
-            from fileToCopy
-            into subproject.file('run/config')
+// Copies the default config into run/config of every selected mod module (see -Pmc),
+// overwriting any config already there.
+tasks.register('copyConfigToRun') {
+    group = 'whitelistsync'
+    description = 'Copy the default config into run/config of each selected Fabric/NeoForge module.'
+    doLast {
+        subprojects.findAll { it.name.startsWith('fabric-') || it.name.startsWith('neoforge-') }.each { module ->
+            copy {
+                from file('WhitelistSyncCore/src/main/resources/whitelistsync2-common.toml')
+                into module.file('run/config')
+            }
         }
     }
 }
