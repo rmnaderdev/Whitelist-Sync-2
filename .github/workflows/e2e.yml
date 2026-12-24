@@ -73,10 +73,11 @@ jobs:
             21
             25
 
+      # Restores the shared cache saved by gradle-cache.yml.
       - name: set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          cache-disabled: true
+          cache-read-only: true
 
       - name: make gradle wrapper executable
         run: chmod +x ./gradlew
