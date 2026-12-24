@@ -17,13 +17,16 @@ Whitelist Sync 2 is a Minecraft mod that synchronizes whitelists, ops, and bans 
 ./gradlew build -Pmc=all                             # Everything in versions.properties (slow)
 ./gradlew :fabric-1.21.8:build -Pmc=fabric-1.21.8    # One subproject
 ./gradlew :WhitelistSyncCore:test                    # Core unit tests only
+./gradlew :e2e:test -Pmc=fabric-1.21.8 -Pe2e=fabric-1.21.8  # Real-server tests (needs Docker)
 ./gradlew clean                                      # Delete /target
 ./gradlew copyConfigToRun                            # Copy default config into run/config of selected mod modules (overwrites)
 ```
 
 **Module selection:** `settings.gradle` only includes the modules picked by `-Pmc=...`, else `mc=...` in the gitignored `local.properties`, else `latest`. Values: `latest`, `all`, `bukkit`, `paper`, MC versions (`1.21.8,26.2`) or exact modules (`fabric-1.21.8`). Running a task on an unselected module fails with "project not found". In PowerShell, quote the argument: `"-Pmc=1.21.8,26.2"`.
 
-**Tests:** JUnit 5 tests in `WhitelistSyncCore/src/test` cover parts of the core (config, API client, SSL). Loader and plugin modules have none — verify those manually in-game. Building a single module does not run the core tests.
+**Tests:** JUnit 5 tests in `WhitelistSyncCore/src/test` cover parts of the core (config, API client, SSL). Building a single module does not run the core tests.
+
+**End-to-end tests:** `e2e/` runs a built jar on a real server in Docker (Testcontainers + `itzg/minecraft-server`) against PostgreSQL, covering boot and whitelist sync both ways. Only run on demand, and Fabric only so far (verified on 1.21.8) — verify everything else manually in-game. Needs Docker and network access; the server log lands in `e2e/build/server-logs/`. Without `-Pmc` for that module, the jar already in `/target` is tested. The server runs in offline mode so tests can use made-up player names.
 
 **Toolchains:** the Fabric/NeoForge modules declare a Java toolchain per generation (1.20.1/1.21.x → Java 21, 26.x → Java 25), auto-provisioned via the foojay resolver. `WhitelistSyncCore`, `bukkit` and `paper` declare none and compile with the JDK running Gradle, so launch Gradle on JDK 21 or newer. Produced jars land in `/target/WhitelistSync-<version>-<loader>-<mcver>.jar` (plugins: `-bukkit-universal.jar`, `-paper-universal.jar`).
 

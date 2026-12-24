@@ -1,0 +1,61 @@
+// End-to-end tests: run a built mod jar on a real Minecraft server in Docker.
+//
+//   ./gradlew :e2e:test -Pmc=fabric-1.21.8 -Pe2e=fabric-1.21.8
+//
+// `-Pe2e` names the module to test; without it the tests are skipped, so a plain
+// `./gradlew build` never needs Docker. When that module is also selected with
+// `-Pmc` its jar is built first, otherwise the jar already in /target is used.
+
+dependencies {
+    testImplementation platform('org.junit:junit-bom:5.10.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation platform('org.testcontainers:testcontainers-bom:2.0.5')
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testRuntimeOnly 'org.postgresql:postgresql:42.7.8'
+    testRuntimeOnly 'org.slf4j:slf4j-simple:2.0.17'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+}
+
+def target = providers.gradleProperty('e2e').getOrNull()
+
+test {
+    useJUnitPlatform()
+    enabled = target != null
+    // The server and database are external state Gradle can't fingerprint.
+    outputs.upToDateWhen { false }
+    testLogging {
+        events 'passed', 'skipped', 'failed'
+        exceptionFormat = 'full'
+    }
+
+    if (target != null) {
+        def matcher = target =~ /^fabric-(.+)$/
+        if (!matcher.matches()) {
+            throw new GradleException("e2e='${target}' is not supported yet, expected fabric-<mcver>.")
+        }
+        def propsFile = rootProject.file("fabric/${matcher[0][1]}/gradle.properties")
+        if (!propsFile.exists()) {
+            throw new GradleException("e2e='${target}' does not exist, see versions.properties.")
+        }
+        def props = new Properties()
+        propsFile.withInputStream { props.load(it) }
+
+        systemProperty 'e2e.target', target
+        systemProperty 'e2e.jar', rootProject.file("target/WhitelistSync-${mod_version}-${target}.jar").path
+        systemProperty 'e2e.serverLog', layout.buildDirectory.file("server-logs/${target}.log").get().asFile.path
+        systemProperty 'e2e.minecraftVersion', props.minecraft_version
+        systemProperty 'e2e.fabricLoaderVersion', props.loader_version
+        systemProperty 'e2e.fabricApiVersion', props.fabric_version
+        // Same rule as gradle/fabric.gradle: mojmap modules are Java 25 bytecode.
+        systemProperty 'e2e.javaVersion', props.fabric_gen == 'mojmap' ? '25' : '21'
+
+        if (rootProject.findProject(":${target}") != null) {
+            dependsOn ":${target}:assemble"
+        }
+    }
+}
