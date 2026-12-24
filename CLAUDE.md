@@ -89,5 +89,6 @@ This copies the module, rewrites `minecraft_version*`, and appends the version t
 `build.yml` and `publish.yml` generate their job matrix from `versions.properties`, one job per module, on `ubuntu-latest`.
 
 - **PR builds:** `.github/workflows/build.yml` runs `./gradlew :<module>:build -Pmc=<module>` for every module, plus a `core-tests` job running `:WhitelistSyncCore:test`.
+- **Gradle cache:** `.github/workflows/gradle-cache.yml` builds `latest` on pushes to `master` (and twice a week, since GitHub drops caches unused for 7 days) and saves the shared Gradle cache. Build and publish jobs only read it. Per-version Minecraft files are excluded to stay under GitHub's 10 GB limit. Keep plugin versions in `settings.gradle` exact (no `-SNAPSHOT` or `+`), or Gradle re-checks them online despite the cache.
 - **Versioning:** `.github/workflows/release-please.yml` runs on pushes to `master` and maintains the release PR (`version.txt`, `CHANGELOG.md`) from Conventional Commits; merging that PR creates the tag.
 - **Releases:** `.github/workflows/publish.yml` triggers on `v*` tags, builds every module, attaches the jars to the GitHub release, and runs `publishUnified` per module (Modrinth + CurseForge; the Bukkit-family plugins go to Modrinth only). Publishing needs `MODRINTH_TOKEN`/`CF_TOKEN` and is skipped unless `GITHUB_REF` is a tag.

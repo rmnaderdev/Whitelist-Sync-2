@@ -1,0 +1,54 @@
+name: gradle-cache
+# Saves the Gradle cache that the build and publish jobs restore. It has to run on
+# master: caches saved by a PR are not visible to other PRs or to tags.
+on:
+  push:
+    branches:
+      - master
+  # GitHub deletes caches unused for 7 days; keep it warm through quiet weeks.
+  schedule:
+    - cron: '23 5 * * 1,4'
+  workflow_dispatch:
+
+concurrency:
+  group: gradle-cache-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  warm-cache:
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v4
+
+      - name: validate gradle wrapper
+        uses: gradle/actions/wrapper-validation@v4
+
+      - name: set up Java 21 + 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+
+      # Only the default branch writes the cache (setup-gradle default). The excluded
+      # directories hold multi-GB, version-specific Minecraft files.
+      - name: set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-excludes: |
+            caches/fabric-loom
+            caches/neoformruntime
+
+      - name: make gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      # "latest" covers every plugin plus the libraries shared across modules.
+      - name: build latest modules
+        run: >-
+          ./gradlew build -Pmc=latest
+          -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64,JAVA_HOME_25_X64,JAVA_HOME_21_ARM64,JAVA_HOME_25_ARM64
