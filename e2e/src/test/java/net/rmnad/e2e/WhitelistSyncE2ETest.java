@@ -1,32 +1,29 @@
 package net.rmnad.e2e;
 
+import net.rmnad.e2e.MinecraftServer.CommandSource;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.testcontainers.containers.Network;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.Callable;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
-/**
- * One server and database are shared by all tests, so each test uses its own player.
- * Names are lowercase because an offline-mode server lowercases names it can't resolve.
- * Players are matched by name, not UUID: the server still asks Mojang first, so a name
- * that belongs to a real account gets that account's UUID.
- */
+/** One server and database are shared by all tests, so each test uses its own entries. */
 @Testcontainers
 class WhitelistSyncE2ETest {
 
@@ -47,6 +44,9 @@ class WhitelistSyncE2ETest {
             [general]
             databaseMode = "POSTGRESQL"
             syncTimer = 2
+            syncOpList = true
+            syncBannedPlayers = true
+            syncBannedIps = true
             [postgresql]
             postgresIp = "postgres"
             postgresPort = 5432
@@ -57,6 +57,29 @@ class WhitelistSyncE2ETest {
             .withNetwork(NETWORK)
             .dependsOn(DATABASE);
 
+    private static Connection connection;
+
+    @BeforeAll
+    static void connect() throws Exception {
+        // Docker's port forwarding can be briefly unresponsive on a busy machine.
+        DriverManager.setLoginTimeout(5);
+        await("the test can connect to the database", () -> {
+            try {
+                connection = DriverManager.getConnection(DATABASE.getJdbcUrl(), DATABASE.getUsername(), DATABASE.getPassword());
+                return true;
+            } catch (SQLException e) {
+                return false;
+            }
+        });
+    }
+
+    @AfterAll
+    static void disconnect() throws SQLException {
+        if (connection != null) {
+            connection.close();
+        }
+    }
+
     @Test
     void serverBootsWithModConnectedToDatabase() {
         String logs = SERVER.getLogs();
@@ -65,65 +88,60 @@ class WhitelistSyncE2ETest {
         assertTrue(logs.contains("Setup PostgreSQL database!"), "mod did not set up the database");
 
         List<String> errors = logs.lines()
-                .filter(line -> line.contains("/ERROR]") || line.contains("/FATAL]"))
+                .filter(line -> line.contains("ERROR]") || line.contains("FATAL]"))
                 .toList();
         assertEquals(List.of(), errors, "server logged errors");
     }
 
-    @Test
-    void whitelistAddCommandIsWrittenToDatabase() throws Exception {
-        SERVER.command("whitelist", "add", "cmdadd");
+    @ParameterizedTest
+    @CsvSource({
+            "WHITELIST, CONSOLE", "OPS, CONSOLE", "BANNED_PLAYERS, CONSOLE", "BANNED_IPS, CONSOLE",
+            "WHITELIST, RCON", "OPS, RCON", "BANNED_PLAYERS, RCON", "BANNED_IPS, RCON"})
+    void commandsAreWrittenToDatabase(SyncedList list, CommandSource source) throws Exception {
+        String entry = list.entry(source.ordinal() + 1);
 
-        await("cmdadd is whitelisted in the database", () -> Boolean.TRUE.equals(databaseState("cmdadd")));
+        SERVER.run(source, list.addCommand(entry));
+        await(entry + " is in " + list.file, () -> isInServerFile(list, entry));
+        await(entry + " is active in the database", () -> Boolean.TRUE.equals(list.databaseState(connection, entry)));
+
+        SERVER.run(source, list.removeCommand(entry));
+        await(entry + " is inactive in the database", () -> Boolean.FALSE.equals(list.databaseState(connection, entry)));
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void databaseChangesArePulledToServer(SyncedList list) throws Exception {
+        String entry = list.entry(3);
+
+        list.insert(connection, entry);
+        await(entry + " is added to " + list.file, () -> isInServerFile(list, entry));
+
+        list.deactivate(connection, entry);
+        await(entry + " is removed from " + list.file, () -> !isInServerFile(list, entry));
     }
 
     @Test
-    void whitelistRemoveCommandIsWrittenToDatabase() throws Exception {
-        SERVER.command("whitelist", "add", "cmdremove");
-        await("cmdremove is in whitelist.json", () -> isLocallyWhitelisted("cmdremove"));
+    void wlPushWritesLocalWhitelistToDatabase() throws Exception {
+        String entry = SyncedList.WHITELIST.entry(4);
+        SyncedList.WHITELIST.insert(connection, entry);
+        await(entry + " is in whitelist.json", () -> isInServerFile(SyncedList.WHITELIST, entry));
+        SyncedList.WHITELIST.delete(connection, entry);
 
-        SERVER.command("whitelist", "remove", "cmdremove");
+        String reply = SERVER.rcon("wl push whitelist");
 
-        await("cmdremove is not whitelisted in the database", () -> Boolean.FALSE.equals(databaseState("cmdremove")));
+        assertTrue(reply.contains("Pushed local whitelist to database."), reply);
+        assertEquals(true, SyncedList.WHITELIST.databaseState(connection, entry));
     }
 
     @Test
-    void databaseChangesArePulledToServer() throws Exception {
-        setDatabaseState("dbplayer", true);
-        await("dbplayer is added to whitelist.json", () -> isLocallyWhitelisted("dbplayer"));
+    void wlSyncReportsSuccess() throws Exception {
+        String reply = SERVER.rcon("wl sync whitelist");
 
-        setDatabaseState("dbplayer", false);
-        await("dbplayer is removed from whitelist.json", () -> !isLocallyWhitelisted("dbplayer"));
+        assertTrue(reply.contains("Local whitelist up to date with database."), reply);
     }
 
-    private static boolean isLocallyWhitelisted(String player) {
-        return SERVER.whitelistJson().contains("\"" + player + "\"");
-    }
-
-    /** The player's whitelisted flag, or null when the database has no row for them. */
-    private static Boolean databaseState(String player) throws SQLException {
-        try (Connection connection = connect();
-             PreparedStatement statement = connection.prepareStatement("SELECT whitelisted FROM whitelist WHERE name = ?")) {
-            statement.setString(1, player);
-            try (ResultSet result = statement.executeQuery()) {
-                return result.next() ? result.getBoolean(1) : null;
-            }
-        }
-    }
-
-    private static void setDatabaseState(String player, boolean whitelisted) throws SQLException {
-        try (Connection connection = connect();
-             PreparedStatement statement = connection.prepareStatement("INSERT INTO whitelist(uuid, name, whitelisted) VALUES (?, ?, ?) "
-                     + "ON CONFLICT (uuid) DO UPDATE SET whitelisted = EXCLUDED.whitelisted")) {
-            statement.setString(1, UUID.nameUUIDFromBytes(player.getBytes(StandardCharsets.UTF_8)).toString());
-            statement.setString(2, player);
-            statement.setBoolean(3, whitelisted);
-            statement.executeUpdate();
-        }
-    }
-
-    private static Connection connect() throws SQLException {
-        return DriverManager.getConnection(DATABASE.getJdbcUrl(), DATABASE.getUsername(), DATABASE.getPassword());
+    private static boolean isInServerFile(SyncedList list, String entry) {
+        return SERVER.listFile(list.file).contains("\"" + entry + "\"");
     }
 
     private static void await(String description, Callable<Boolean> condition) throws Exception {

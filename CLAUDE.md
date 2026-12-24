@@ -18,6 +18,7 @@ Whitelist Sync 2 is a Minecraft mod that synchronizes whitelists, ops, and bans 
 ./gradlew :fabric-1.21.8:build -Pmc=fabric-1.21.8    # One subproject
 ./gradlew :WhitelistSyncCore:test                    # Core unit tests only
 ./gradlew :e2e:test -Pmc=fabric-1.21.8 -Pe2e=fabric-1.21.8  # Real-server tests (needs Docker)
+./gradlew :e2e:test -Pmc=bukkit -Pe2e=bukkit-1.8.8   # Same, universal plugin on a 1.8.8 server
 ./gradlew clean                                      # Delete /target
 ./gradlew copyConfigToRun                            # Copy default config into run/config of selected mod modules (overwrites)
 ```
@@ -26,7 +27,7 @@ Whitelist Sync 2 is a Minecraft mod that synchronizes whitelists, ops, and bans 
 
 **Tests:** JUnit 5 tests in `WhitelistSyncCore/src/test` cover parts of the core (config, API client, SSL). Building a single module does not run the core tests.
 
-**End-to-end tests:** `e2e/` runs a built jar on a real server in Docker (Testcontainers + `itzg/minecraft-server`) against PostgreSQL, covering boot and whitelist sync both ways. Only run on demand, and Fabric only so far (verified on 1.21.8) — verify everything else manually in-game. Needs Docker and network access; the server log lands in `e2e/build/server-logs/`. Without `-Pmc` for that module, the jar already in `/target` is tested. The server runs in offline mode so tests can use made-up player names.
+**End-to-end tests:** `e2e/` runs a built jar on a real server in Docker (Testcontainers + `itzg/minecraft-server`) against PostgreSQL: boot, vanilla commands from console and RCON, database changes pulled to the server, and `/wl`. `-Pe2e` takes `fabric-<mc>`, `neoforge-<mc>`, `paper-<mc>` or `bukkit-<mc>` (for the plugins the version only picks the server; both run on Paper). Needs Docker and network access; server logs land in `e2e/build/server-logs/`. If the module isn't selected with `-Pmc`, the jar already in `/target` is tested. Not covered, so verify in-game: commands typed by players, kicking online players, online-mode servers (tests run in offline mode to use made-up names), and MySQL, SQLite and Web modes.
 
 **Toolchains:** the Fabric/NeoForge modules declare a Java toolchain per generation (1.20.1/1.21.x → Java 21, 26.x → Java 25), auto-provisioned via the foojay resolver. `WhitelistSyncCore`, `bukkit` and `paper` declare none and compile with the JDK running Gradle, so launch Gradle on JDK 21 or newer. Produced jars land in `/target/WhitelistSync-<version>-<loader>-<mcver>.jar` (plugins: `-bukkit-universal.jar`, `-paper-universal.jar`).
 

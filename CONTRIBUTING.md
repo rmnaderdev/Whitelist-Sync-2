@@ -71,6 +71,7 @@ Tip: IntelliJ's Gradle run configurations accept `-Pmc=...` in "Run" arguments; 
 ./gradlew :fabric-1.21.8:build -Pmc=fabric-1.21.8
 ./gradlew :neoforge-26.2:runServer          # with mc=latest
 ./gradlew :WhitelistSyncCore:test
+./gradlew :e2e:test -Pmc=fabric-1.21.8 -Pe2e=fabric-1.21.8   # real server, needs Docker
 ./gradlew copyConfigToRun
 ```
 
