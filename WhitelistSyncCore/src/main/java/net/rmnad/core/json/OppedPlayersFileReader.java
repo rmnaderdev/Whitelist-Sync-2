@@ -32,7 +32,8 @@ public class OppedPlayersFileReader {
             String uuid = record.get("uuid").getAsString();
             String name = record.get("name").getAsString();
             int level = record.get("level").getAsInt();
-            boolean bypassesPlayerLimit = record.get("bypassesPlayerLimit").getAsBoolean();
+            // Not written by 1.7.10 servers.
+            boolean bypassesPlayerLimit = record.has("bypassesPlayerLimit") && record.get("bypassesPlayerLimit").getAsBoolean();
 
             // Create DTO
             OppedPlayer oppedPlayer = new OppedPlayer();
