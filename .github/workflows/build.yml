@@ -3,7 +3,7 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Serialize overlapping runs so they don't share the Gradle cache/journal lock.
+# A new push to a PR supersedes its previous run.
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
@@ -47,7 +47,7 @@ jobs:
       - name: set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          cache-disabled: true
+          cache-read-only: true
 
       - name: make gradle wrapper executable
         run: chmod +x ./gradlew
@@ -62,10 +62,8 @@ jobs:
       # Build every version even if one fails, so a single broken module does
       # not hide the status of the rest.
       fail-fast: false
-      # Serial: all matrix jobs share the one /gradle-cache on this box. Running
-      # them in parallel either deadlocks on the journal lock (shared home) or
-      # duplicates the multi-GB cache per project and fills the disk (isolated
-      # home). Serial keeps the cache warm, small, and lock-free.
+      # Serial: version-specific Minecraft files are not in the shared cache, so
+      # avoid having every module hit the upstream Maven repos at once.
       max-parallel: 1
       matrix:
         project: ${{ fromJson(needs.matrix.outputs.projects) }}
@@ -86,13 +84,12 @@ jobs:
             21
             25
 
-      # Self-hosted runner persists the Gradle home on disk, so the GitHub
-      # Actions cache is redundant — and uploading multi-GB tarballs over the
-      # runner's slow link stalls the job. Disable it.
+      # Restores the shared cache saved by gradle-cache.yml. Read-only: one cache
+      # per module would exceed GitHub's 10 GB cache limit.
       - name: set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          cache-disabled: true
+          cache-read-only: true
 
       - name: make gradle wrapper executable
         run: chmod +x ./gradlew
