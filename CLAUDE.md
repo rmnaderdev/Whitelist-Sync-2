@@ -4,41 +4,46 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Whitelist Sync 2 is a Minecraft mod that synchronizes whitelists, ops, and bans across multiple servers via MySQL, SQLite, or a proprietary cloud web service (Whitelist Sync Web).
+Whitelist Sync 2 is a Minecraft mod that synchronizes whitelists, ops, and bans across multiple servers via MySQL, PostgreSQL, SQLite, or a proprietary cloud web service (Whitelist Sync Web).
 
-**Supported loaders:** Fabric, NeoForge (Forge support was removed — it could not run on Gradle 9), plus two Bukkit-family plugins: `bukkit/` (universal jar for Spigot, Paper, Purpur & forks, MC 1.8 through latest) and `paper/` (Paper-exclusive API, Paper+Purpur, MC 1.21+)
-**MC versions (mods):** 1.20.1–1.21.x and 26.x, one subproject per version
-**Current version:** 2.8.4
+**Supported loaders:** Fabric, NeoForge (Forge support was removed — it could not run on Gradle 9), plus two Bukkit-family plugins: `bukkit/` (universal jar for Spigot, Paper, Purpur & forks, MC 1.7.10 through latest) and `paper/` (Paper-exclusive API, Paper+Purpur, MC 1.21+)
+**MC versions (mods):** 1.20.1 (Fabric only), 1.21.x and 26.x, one subproject per version — `versions.properties` is the authoritative list
+**Current version:** see `version.txt` (managed by release-please — don't edit it by hand or add `mod_version` to `gradle.properties`)
 
 ## Build Commands
 
 ```bash
-./gradlew build                       # Build everything
-./gradlew :fabric-1.21.8:build        # Build one subproject
-./gradlew clean                       # Delete /target
-./gradlew copyConfigToRun             # Copy sample config into each run dir
-./gradlew publishUnified              # Publish to Modrinth + CurseForge (needs MODRINTH_TOKEN, CF_TOKEN)
+./gradlew build                                      # Latest MC version of each loader + bukkit + paper + core tests
+./gradlew build -Pmc=all                             # Everything in versions.properties (slow)
+./gradlew :fabric-1.21.8:build -Pmc=fabric-1.21.8    # One subproject
+./gradlew :WhitelistSyncCore:test                    # Core unit tests only
+./gradlew clean                                      # Delete /target
+./gradlew copyConfigToRun                            # Copy default config into run/config of selected mod modules (overwrites)
 ```
 
-No test suite exists — verification is manual via in-game testing.
+**Module selection:** `settings.gradle` only includes the modules picked by `-Pmc=...`, else `mc=...` in the gitignored `local.properties`, else `latest`. Values: `latest`, `all`, `bukkit`, `paper`, MC versions (`1.21.8,26.2`) or exact modules (`fabric-1.21.8`). Running a task on an unselected module fails with "project not found". In PowerShell, quote the argument: `"-Pmc=1.21.8,26.2"`.
 
-**Toolchains:** the build declares a Java toolchain per generation (1.21.x → Java 21, 26.x → Java 25) and auto-provisions the JDK via the foojay resolver, so you do **not** need to launch Gradle on a matching JDK. Produced jars land in `/target/WhitelistSync-<version>-<loader>-<mcver>.jar`.
+**Tests:** JUnit 5 tests in `WhitelistSyncCore/src/test` cover parts of the core (config, API client, SSL). Loader and plugin modules have none — verify those manually in-game. Building a single module does not run the core tests.
+
+**Toolchains:** the Fabric/NeoForge modules declare a Java toolchain per generation (1.20.1/1.21.x → Java 21, 26.x → Java 25), auto-provisioned via the foojay resolver. `WhitelistSyncCore`, `bukkit` and `paper` declare none and compile with the JDK running Gradle, so launch Gradle on JDK 21 or newer. Produced jars land in `/target/WhitelistSync-<version>-<loader>-<mcver>.jar` (plugins: `-bukkit-universal.jar`, `-paper-universal.jar`).
 
 ## Architecture
 
 ### Core / Platform Split
 
-`WhitelistSyncCore` is a platform-agnostic shadow JAR (**Java 8 bytecode** — it ships inside the Bukkit plugin jar which must load on legacy JVMs; `--release 8` rejects newer JDK APIs, so keep core code Java-8-compatible). Its dependencies are relocated under `net.rmnad.core.shade.*` to avoid conflicts (see `WhitelistSyncCore/build.gradle`). Platform modules implement the `IServerControl` callback interface and wire up Minecraft events.
+`WhitelistSyncCore` is a platform-agnostic shadow JAR (**Java 8 bytecode** — it ships inside the Bukkit plugin jar which must load on legacy JVMs; `--release 8` rejects newer JDK APIs, so keep core code Java-8-compatible). Its dependencies are relocated under `net.rmnad.core.shade.*` to avoid conflicts (see `WhitelistSyncCore/build.gradle`), except `org.sqlite`, which must **not** be relocated (its native libraries look up classes by original name). Platform modules implement the `IServerControl` callback interface and wire up Minecraft events.
 
 ```
 WhitelistSyncCore/src/main/java/net/rmnad/core/
-  services/      — DB and sync logic (MySqlService, SqLiteService, WebService)
+  services/      — DB and sync logic (MySqlService, PostgreSqlService,
+                   SqLiteService, WebService — all implement BaseService)
                    + threads (WhitelistPollingThread, WhitelistSocketThread)
   sync/          — SyncActions (vanilla-command intercepts → DB writes, incl.
                    feature-flag checks) and SyncCommands (/wl implementation);
                    platform files are thin adapters that call into these
   config/        — TOML config parsing (config/ by default, plugins/<name>/ on Bukkit)
   models/        — DTOs: WhitelistedPlayer, OppedPlayer, BannedPlayer, BannedIp, PlayerRef
+                   (models/api/ — web service payloads)
   json/          — Vanilla JSON file readers for the server's .json save files
   callbacks/     — IServerControl interface (platform abstraction boundary)
   WhitelistSyncCore.java  — Orchestrator; initializes service and starts threads
@@ -48,7 +53,7 @@ WhitelistSyncCore/src/main/java/net/rmnad/core/
 
 Two strategies, selected by config:
 1. **WebService** → `WhitelistSocketThread` — real-time via SignalR WebSocket (cloud service)
-2. **MySqlService / SqLiteService** → `WhitelistPollingThread` — periodic DB polling
+2. **MySqlService / PostgreSqlService / SqLiteService** → `WhitelistPollingThread` — periodic DB polling
 
 ### Multi-version layout (IMPORTANT)
 
@@ -67,15 +72,22 @@ Each subproject `build.gradle` is only a `plugins {}` block + `apply from: "$roo
 - Fabric: `ServerControl`, `WhitelistSyncCommands`, `mixin/MinecraftCommandMixins`, `fabric.mod.json`, `whitelistsync2.mixins.json`
 - NeoForge: `ServerControl`, `WhitelistSyncCommands`, `CommandsListener`
 
-**Bukkit-family plugins** — `bukkit/` and `paper/` are single modules (no versions): the Bukkit API is stable across MC releases, so plain `compileOnly` + shaded core produces one jar each — no per-version modules. `bukkit/` compiles against `spigot-api:1.8.8` + `--release 8` for Spigot/Paper/Purpur 1.8 through latest (no `api-version` in plugin.yml, pre-1.13 compat). `paper/` compiles against `paper-api:1.21.8` + `--release 21`, declares `api-version: '1.21'`, and uses Paper-exclusive APIs (`ProfileBanList` profile bans storing uuid+name, adventure kicks) for Paper/Purpur 1.21+.
+**Bukkit-family plugins** — `bukkit/` and `paper/` are single modules (no versions): the Bukkit API is stable across MC releases, so plain `compileOnly` + shaded core produces one jar each — no per-version modules. `bukkit/` compiles against `spigot-api:1.8.8` + `--release 8` for Spigot/Paper/Purpur 1.7.10 through latest (no `api-version` in plugin.yml, pre-1.13 compat). `paper/` compiles against `paper-api:1.21.8` + `--release 21`, declares `api-version: '1.21'`, and uses Paper-exclusive APIs (`ProfileBanList` profile bans storing uuid+name, adventure kicks) for Paper/Purpur 1.21+.
 
-`common/bukkit/java/` holds the sources shared by both modules (plugin wiring `AbstractWhitelistSyncPlugin`, `CommandListener`, `WhitelistSyncCommand`, `BukkitLogger`) — each module only provides its `IServerControl` impl, a thin plugin subclass, and `plugin.yml`. Both `*ServerControl`s marshal every `IServerControl` call onto the main thread (`callSyncMethod` — Bukkit API is not thread-safe, unlike the loaders). Vanilla command interception uses `PlayerCommandPreprocessEvent`/`ServerCommandEvent`; `/wl` is a `plugin.yml` command. Both jars share plugin name `WhitelistSync2` (same `plugins/WhitelistSync2/` config folder, can't co-install). settings.gradle includes them for `mc=latest|all|<module>`; versions.properties carries `universal` markers for the CI matrix.
+`common/bukkit/java/` holds the sources shared by both modules (plugin wiring `AbstractWhitelistSyncPlugin`, `CommandListener`, `WhitelistSyncCommand`, `BukkitLogger`, `OfflinePlayerResolver`) — each module only provides its `IServerControl` impl, a thin plugin subclass, and `plugin.yml`. Both `*ServerControl`s marshal every `IServerControl` call onto the main thread (`callSyncMethod` — Bukkit API is not thread-safe, unlike the loaders). Vanilla command interception uses `PlayerCommandPreprocessEvent`/`ServerCommandEvent`; `/wl` is a `plugin.yml` command. Both jars share plugin name `WhitelistSync2` (same `plugins/WhitelistSync2/` config folder, can't co-install). settings.gradle includes them for `mc=latest|all|<module>`; versions.properties carries `universal` markers for the CI matrix.
 
 ### Adding a new MC version
 
-Copy the closest existing subproject dir, update its `gradle.properties` (mappings/loader/version values + `fabric_gen` or `java_version`), add an `include` line in `settings.gradle`, and reconcile only the per-version source files against the new MC API. The shared scripts and shared sources need no changes.
+```bash
+./gradlew addMinecraftVersion -PnewLoader=fabric -PnewMc=<new> -PfromMc=<closest existing>
+```
+
+This copies the module, rewrites `minecraft_version*`, and appends the version to `versions.properties` (ordered oldest → newest; the last entry is `latest`). Then update the remaining `gradle.properties` values (mappings/loader/API versions, `fabric_gen` or `java_version`), reconcile the per-version source files against the new MC API, and add the version to the README. `settings.gradle` and the workflows read `versions.properties` and need no edits; shared scripts and sources normally don't either. Full steps: `.github/skills/add-minecraft-version/SKILL.md`.
 
 ## CI
 
-- **PR builds:** `.github/workflows/build.yml` runs `./gradlew build` on `self-hosted`
-- **Releases:** `.github/workflows/publish.yml` triggers on `v*` tags, runs `./gradlew publishUnified`
+`build.yml` and `publish.yml` generate their job matrix from `versions.properties`, one job per module, on `ubuntu-latest`.
+
+- **PR builds:** `.github/workflows/build.yml` runs `./gradlew :<module>:build -Pmc=<module>` for every module, plus a `core-tests` job running `:WhitelistSyncCore:test`.
+- **Versioning:** `.github/workflows/release-please.yml` runs on pushes to `master` and maintains the release PR (`version.txt`, `CHANGELOG.md`) from Conventional Commits; merging that PR creates the tag.
+- **Releases:** `.github/workflows/publish.yml` triggers on `v*` tags, builds every module, attaches the jars to the GitHub release, and runs `publishUnified` per module (Modrinth + CurseForge; the Bukkit-family plugins go to Modrinth only). Publishing needs `MODRINTH_TOKEN`/`CF_TOKEN` and is skipped unless `GITHUB_REF` is a tag.
