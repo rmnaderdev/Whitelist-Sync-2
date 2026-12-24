@@ -1,0 +1,125 @@
+name: e2e
+# Runs the built jars on real Minecraft servers (see e2e/build.gradle).
+on:
+  pull_request:
+  schedule:
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: Which servers to test
+        type: choice
+        options: [latest, all]
+        default: all
+  # publish.yml calls this to test the exact jars it is about to release.
+  workflow_call:
+    inputs:
+      use-built-jars:
+        description: Test the WhitelistSync-* artifacts of the calling run instead of building
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      targets: ${{ steps.gen.outputs.targets }}
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v4
+
+      - name: generate target matrix
+        id: gen
+        env:
+          # Pull requests get a quick subset; nightly and release runs test everything.
+          MODE: ${{ inputs.targets || (github.event_name == 'pull_request' && 'latest') || 'all' }}
+        run: |
+          targets=$(bash e2e/targets.sh "$MODE")
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+          echo "Matrix ($MODE): $targets"
+
+  e2e:
+    name: e2e (${{ matrix.target }})
+    needs: matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # A new push to a PR supersedes its previous run. Per target, because a called
+    # workflow shares github.workflow with its caller.
+    concurrency:
+      group: e2e-${{ github.event_name }}-${{ github.ref }}-${{ matrix.target }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    strategy:
+      fail-fast: false
+      # Each job downloads a server and, for the mods, Minecraft's build files. Don't
+      # have the whole matrix hit the upstream repos at once.
+      max-parallel: 6
+      matrix:
+        target: ${{ fromJson(needs.matrix.outputs.targets) }}
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v4
+
+      - name: validate gradle wrapper
+        uses: gradle/actions/wrapper-validation@v4
+
+      - name: set up Java 21 + 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+
+      - name: set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+
+      - name: make gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      # Plugins have one jar (module "paper"), mods one per version ("fabric-1.21.8").
+      - name: resolve module
+        id: module
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          case "$TARGET" in
+            paper-* | bukkit-*) echo "name=${TARGET%%-*}" >> "$GITHUB_OUTPUT" ;;
+            *) echo "name=$TARGET" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      - name: download built jar
+        if: inputs.use-built-jars
+        uses: actions/download-artifact@v4
+        with:
+          name: WhitelistSync-${{ steps.module.outputs.name }}
+          path: target
+
+      # With a downloaded jar, exclude the module's own build so it is not replaced.
+      - name: test ${{ matrix.target }}
+        env:
+          TARGET: ${{ matrix.target }}
+          MODULE: ${{ steps.module.outputs.name }}
+          USE_BUILT_JARS: ${{ inputs.use-built-jars }}
+        run: |
+          args=(:e2e:test "-Pe2e=$TARGET")
+          if [ "$USE_BUILT_JARS" = "true" ]; then
+            args+=(-Pmc=paper -x :paper:assemble)
+          else
+            args+=("-Pmc=$MODULE")
+          fi
+          ./gradlew "${args[@]}" -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64,JAVA_HOME_25_X64,JAVA_HOME_21_ARM64,JAVA_HOME_25_ARM64
+
+      - name: upload server log and test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-${{ matrix.target }}
+          path: |
+            e2e/build/server-logs
+            e2e/build/reports/tests
+          if-no-files-found: ignore
