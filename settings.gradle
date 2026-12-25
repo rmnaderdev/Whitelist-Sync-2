@@ -31,6 +31,8 @@ gradle.beforeProject { project ->
 }
 
 include ':WhitelistSyncCore'
+// Docker-based tests against real servers; skipped unless -Pe2e=<module> is set (see e2e/build.gradle).
+include ':e2e'
 
 // Only the selected loader/Minecraft modules are included, so IDE import and Gradle
 // configuration don't resolve/decompile every Minecraft version.

@@ -97,6 +97,9 @@ public class WhitelistSyncConfig {
         config = FileConfig.builder(configFile)
                 .defaultResource("/whitelistsync2-common.toml")
                 .autosave()
+                // Autosave writes once per corrected setting; asynchronous writes can
+                // overlap and fail, leaving an incomplete file.
+                .sync()
                 .build();
 
         config.load();

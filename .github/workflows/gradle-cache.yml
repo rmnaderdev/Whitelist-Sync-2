@@ -47,8 +47,9 @@ jobs:
       - name: make gradle wrapper executable
         run: chmod +x ./gradlew
 
-      # "latest" covers every plugin plus the libraries shared across modules.
+      # "latest" covers every plugin plus the libraries shared across modules. The e2e
+      # libraries need their own task because "build" skips those tests.
       - name: build latest modules
         run: >-
-          ./gradlew build -Pmc=latest
+          ./gradlew build :e2e:downloadTestDependencies -Pmc=latest
           -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64,JAVA_HOME_25_X64,JAVA_HOME_21_ARM64,JAVA_HOME_25_ARM64

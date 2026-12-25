@@ -126,8 +126,16 @@ jobs:
               || gh release upload "${GITHUB_REF_NAME}" release-jars/WhitelistSync-*.jar --clobber
           fi
 
+  # Run the jars built above on real servers. Only gates the publish job: like an
+  # expired token, a failure here must not block the GitHub release.
+  e2e:
+    needs: [build]
+    uses: ./.github/workflows/e2e.yml
+    with:
+      use-built-jars: true
+
   publish:
-    needs: [matrix, build, verify-tokens]
+    needs: [matrix, build, verify-tokens, e2e]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

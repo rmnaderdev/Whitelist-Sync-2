@@ -1,0 +1,121 @@
+// End-to-end tests: run a built mod jar on a real Minecraft server in Docker.
+//
+//   ./gradlew :e2e:test -Pmc=fabric-1.21.8 -Pe2e=fabric-1.21.8
+//
+// `-Pe2e` is <loader>-<server version>: fabric-1.21.8, neoforge-26.3, paper-1.21.8 or
+// bukkit-1.8.8. For the plugins the version only picks the server, since each has one
+// jar for all versions. Without it the tests are skipped, so a plain `./gradlew build`
+// never needs Docker. When the module is also selected with `-Pmc` its jar is built
+// first, otherwise the jar already in /target is used.
+
+// Maven Central blocks some shared CI runners (HTTP 429) for longer than retries can wait,
+// so look in Google's mirror of it first. Only the tests use it, not the released jars.
+repositories {
+    def mirror = maven {
+        name = 'GoogleMavenCentralMirror'
+        url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+    }
+    remove(mirror)
+    addFirst(mirror)
+}
+
+dependencies {
+    testImplementation platform('org.junit:junit-bom:5.10.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation platform('org.testcontainers:testcontainers-bom:2.0.5')
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testRuntimeOnly 'org.postgresql:postgresql:42.7.8'
+    testRuntimeOnly 'org.slf4j:slf4j-simple:2.0.17'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+}
+
+// `build` skips the tests here, so their runtime libraries are never downloaded.
+// gradle-cache.yml runs this to get them into the shared CI cache.
+tasks.register('downloadTestDependencies') {
+    description = 'Download everything the end-to-end tests need, without running them.'
+    def classpath = configurations.testRuntimeClasspath
+    inputs.files(classpath)
+    doLast { classpath.files }
+}
+
+def target = providers.gradleProperty('e2e').getOrNull()
+
+// Java version a Bukkit-family server of this Minecraft version runs on.
+def pluginServerJava = { String mcVersion ->
+    def parts = mcVersion.tokenize('.')*.toInteger()
+    if (parts[0] > 1) return 25
+    def minor = parts[1]
+    def patch = parts.size() > 2 ? parts[2] : 0
+    if (minor > 20 || (minor == 20 && patch >= 5)) return 21
+    return minor >= 17 ? 17 : 8
+}
+
+test {
+    useJUnitPlatform()
+    enabled = target != null
+    // The server and database are external state Gradle can't fingerprint.
+    outputs.upToDateWhen { false }
+    testLogging {
+        events 'passed', 'skipped', 'failed'
+        exceptionFormat = 'full'
+    }
+
+    if (target != null) {
+        def matcher = target =~ /^(fabric|neoforge|paper|bukkit)-(\d+(?:\.\d+)+)$/
+        if (!matcher.matches()) {
+            throw new GradleException("e2e='${target}' is not valid, expected <fabric|neoforge|paper|bukkit>-<mcver>.")
+        }
+        def loader = matcher[0][1]
+        def mcVersion = matcher[0][2]
+        def isPlugin = loader in ['paper', 'bukkit']
+        def module = isPlugin ? loader : target
+
+        // Environment for the itzg/minecraft-server image.
+        def serverEnv = [VERSION: mcVersion]
+        def javaVersion
+        if (isPlugin) {
+            serverEnv.TYPE = 'PAPER'
+            javaVersion = pluginServerJava(mcVersion)
+        } else {
+            def propsFile = rootProject.file("${loader}/${mcVersion}/gradle.properties")
+            if (!propsFile.exists()) {
+                throw new GradleException("e2e='${target}' does not exist, see versions.properties.")
+            }
+            def props = new Properties()
+            propsFile.withInputStream { props.load(it) }
+            serverEnv.TYPE = loader.toUpperCase()
+            if (loader == 'fabric') {
+                serverEnv.FABRIC_LOADER_VERSION = props.loader_version
+                serverEnv.MODRINTH_PROJECTS = "fabric-api:${props.fabric_version}"
+                // Same rule as gradle/fabric.gradle: mojmap modules are Java 25 bytecode.
+                javaVersion = props.fabric_gen == 'mojmap' ? 25 : 21
+            } else {
+                serverEnv.NEOFORGE_VERSION = props.neo_version
+                javaVersion = props.java_version
+            }
+        }
+        serverEnv.each { key, value -> systemProperty "e2e.env.${key}", value }
+
+        def jarSuffix = isPlugin ? "${loader}-universal" : target
+        systemProperty 'e2e.jar', rootProject.file("target/WhitelistSync-${mod_version}-${jarSuffix}.jar").path
+        systemProperty 'e2e.module', module
+        systemProperty 'e2e.javaVersion', javaVersion
+        systemProperty 'e2e.jarDir', isPlugin ? '/plugins' : '/mods'
+        systemProperty 'e2e.configDir', isPlugin ? '/plugins/WhitelistSync2' : '/config'
+        systemProperty 'e2e.serverLog', layout.buildDirectory.file("server-logs/${target}.log").get().asFile.path
+
+        // Separate outputs per target, so several can run at once in their own Gradle calls.
+        binaryResultsDirectory = layout.buildDirectory.dir("test-results/${target}/binary")
+        reports.junitXml.outputLocation = layout.buildDirectory.dir("test-results/${target}")
+        reports.html.outputLocation = layout.buildDirectory.dir("reports/tests/${target}")
+
+        if (rootProject.findProject(":${module}") != null) {
+            dependsOn ":${module}:assemble"
+        }
+    }
+}
