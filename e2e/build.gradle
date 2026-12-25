@@ -8,6 +8,17 @@
 // never needs Docker. When the module is also selected with `-Pmc` its jar is built
 // first, otherwise the jar already in /target is used.
 
+// Maven Central blocks some shared CI runners (HTTP 429) for longer than retries can wait,
+// so look in Google's mirror of it first. Only the tests use it, not the released jars.
+repositories {
+    def mirror = maven {
+        name = 'GoogleMavenCentralMirror'
+        url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+    }
+    remove(mirror)
+    addFirst(mirror)
+}
+
 dependencies {
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
