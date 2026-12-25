@@ -23,6 +23,15 @@ tasks.withType(JavaCompile).configureEach {
     options.release = 21
 }
 
+// `build` skips the tests here, so their runtime libraries are never downloaded.
+// gradle-cache.yml runs this to get them into the shared CI cache.
+tasks.register('downloadTestDependencies') {
+    description = 'Download everything the end-to-end tests need, without running them.'
+    def classpath = configurations.testRuntimeClasspath
+    inputs.files(classpath)
+    doLast { classpath.files }
+}
+
 def target = providers.gradleProperty('e2e').getOrNull()
 
 // Java version a Bukkit-family server of this Minecraft version runs on.
