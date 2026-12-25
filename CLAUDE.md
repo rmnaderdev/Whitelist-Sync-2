@@ -17,13 +17,17 @@ Whitelist Sync 2 is a Minecraft mod that synchronizes whitelists, ops, and bans 
 ./gradlew build -Pmc=all                             # Everything in versions.properties (slow)
 ./gradlew :fabric-1.21.8:build -Pmc=fabric-1.21.8    # One subproject
 ./gradlew :WhitelistSyncCore:test                    # Core unit tests only
+./gradlew :e2e:test -Pmc=fabric-1.21.8 -Pe2e=fabric-1.21.8  # Real-server tests (needs Docker)
+./gradlew :e2e:test -Pmc=bukkit -Pe2e=bukkit-1.8.8   # Same, universal plugin on a 1.8.8 server
 ./gradlew clean                                      # Delete /target
 ./gradlew copyConfigToRun                            # Copy default config into run/config of selected mod modules (overwrites)
 ```
 
 **Module selection:** `settings.gradle` only includes the modules picked by `-Pmc=...`, else `mc=...` in the gitignored `local.properties`, else `latest`. Values: `latest`, `all`, `bukkit`, `paper`, MC versions (`1.21.8,26.2`) or exact modules (`fabric-1.21.8`). Running a task on an unselected module fails with "project not found". In PowerShell, quote the argument: `"-Pmc=1.21.8,26.2"`.
 
-**Tests:** JUnit 5 tests in `WhitelistSyncCore/src/test` cover parts of the core (config, API client, SSL). Loader and plugin modules have none — verify those manually in-game. Building a single module does not run the core tests.
+**Tests:** JUnit 5 tests in `WhitelistSyncCore/src/test` cover parts of the core (config, API client, SSL). Building a single module does not run the core tests.
+
+**End-to-end tests:** `e2e/` runs a built jar on a real server in Docker (Testcontainers + `itzg/minecraft-server`) against PostgreSQL: boot, vanilla commands from console and RCON, database changes pulled to the server, and `/wl`. `-Pe2e` takes `fabric-<mc>`, `neoforge-<mc>`, `paper-<mc>` or `bukkit-<mc>` (for the plugins the version only picks the server; both run on Paper). Needs Docker and network access; server logs land in `e2e/build/server-logs/`. If the module isn't selected with `-Pmc`, the jar already in `/target` is tested. Not covered, so verify in-game: commands typed by players, kicking online players, online-mode servers (tests run in offline mode to use made-up names), and MySQL, SQLite and Web modes.
 
 **Toolchains:** the Fabric/NeoForge modules declare a Java toolchain per generation (1.20.1/1.21.x → Java 21, 26.x → Java 25), auto-provisioned via the foojay resolver. `WhitelistSyncCore`, `bukkit` and `paper` declare none and compile with the JDK running Gradle, so launch Gradle on JDK 21 or newer. Produced jars land in `/target/WhitelistSync-<version>-<loader>-<mcver>.jar` (plugins: `-bukkit-universal.jar`, `-paper-universal.jar`).
 
@@ -89,6 +93,7 @@ This copies the module, rewrites `minecraft_version*`, and appends the version t
 `build.yml` and `publish.yml` generate their job matrix from `versions.properties`, one job per module, on `ubuntu-latest`.
 
 - **PR builds:** `.github/workflows/build.yml` runs `./gradlew :<module>:build -Pmc=<module>` for every module, plus a `core-tests` job running `:WhitelistSyncCore:test`.
-- **Gradle cache:** `.github/workflows/gradle-cache.yml` builds `latest` on pushes to `master` (and twice a week, since GitHub drops caches unused for 7 days) and saves the shared Gradle cache. Build and publish jobs only read it. Per-version Minecraft files are excluded to stay under GitHub's 10 GB limit. Keep plugin versions in `settings.gradle` exact (no `-SNAPSHOT` or `+`), or Gradle re-checks them online despite the cache.
+- **Real-server tests:** `.github/workflows/e2e.yml` runs `:e2e:test` on the latest mod versions and the oldest/newest plugin servers for PRs, and on everything nightly and before publishing. `e2e/targets.sh` builds the list from `versions.properties` and the `gameVersions` in `gradle/bukkit.gradle` and `gradle/paper.gradle`.
+- **Gradle cache:** `.github/workflows/gradle-cache.yml` builds `latest` on pushes to `master` (and twice a week, since GitHub drops caches unused for 7 days) and saves the shared Gradle cache. Build, real-server test and publish jobs only read it. Per-version Minecraft files are excluded to stay under GitHub's 10 GB limit. Keep plugin versions in `settings.gradle` exact (no `-SNAPSHOT` or `+`), or Gradle re-checks them online despite the cache.
 - **Versioning:** `.github/workflows/release-please.yml` runs on pushes to `master` and maintains the release PR (`version.txt`, `CHANGELOG.md`) from Conventional Commits; merging that PR creates the tag.
-- **Releases:** `.github/workflows/publish.yml` triggers on `v*` tags, builds every module, attaches the jars to the GitHub release, and runs `publishUnified` per module (Modrinth + CurseForge; the Bukkit-family plugins go to Modrinth only). Publishing needs `MODRINTH_TOKEN`/`CF_TOKEN` and is skipped unless `GITHUB_REF` is a tag.
+- **Releases:** `.github/workflows/publish.yml` triggers on `v*` tags, builds every module, attaches the jars to the GitHub release, and runs `publishUnified` per module (Modrinth + CurseForge; the Bukkit-family plugins go to Modrinth only). The upload waits for the real-server tests to pass on those jars; the GitHub release does not. Publishing needs `MODRINTH_TOKEN`/`CF_TOKEN` and is skipped unless `GITHUB_REF` is a tag.
