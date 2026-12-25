@@ -5,7 +5,10 @@ import net.rmnad.core.logging.CommandMessages;
 import net.rmnad.core.services.BaseService;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Implementation of the /wl sync|push|restart commands, shared by every
@@ -14,6 +17,10 @@ import java.util.List;
  * command framework (reply vs. throw).
  */
 public final class SyncCommands {
+
+    public static final String USAGE = "Usage: /wl <sync|push|restart> [whitelist|ops|banned-players|banned-ips]";
+    private static final List<String> SUBCOMMANDS = Arrays.asList("sync", "push", "restart");
+    private static final List<String> LISTS = Arrays.asList("whitelist", "ops", "banned-players", "banned-ips");
 
     private SyncCommands() {}
 
@@ -113,5 +120,66 @@ public final class SyncCommands {
 
     public static void restart() {
         WhitelistSyncCore.RestartSyncThread();
+    }
+
+    /**
+     * Runs /wl from plain text arguments, for platforms that have no command tree
+     * (Bukkit and old Forge versions).
+     */
+    public static List<Result> execute(String[] args) {
+        String subcommand = args.length > 0 ? args[0].toLowerCase(Locale.ROOT) : "";
+        switch (subcommand) {
+            case "sync":
+                return args.length < 2 ? syncAll() : Collections.singletonList(syncList(args[1]));
+            case "push":
+                return args.length < 2 ? pushAll() : Collections.singletonList(pushList(args[1]));
+            case "restart":
+                restart();
+                return Collections.singletonList(new Result(true, "Whitelist sync thread restarted."));
+            default:
+                return Collections.singletonList(usage());
+        }
+    }
+
+    /** Tab completions for the last of the given /wl arguments. */
+    public static List<String> complete(String[] args) {
+        List<String> candidates = Collections.emptyList();
+        if (args.length == 1) {
+            candidates = SUBCOMMANDS;
+        } else if (args.length == 2 && !"restart".equalsIgnoreCase(args[0])) {
+            candidates = LISTS;
+        }
+
+        List<String> matches = new ArrayList<>();
+        for (String candidate : candidates) {
+            if (candidate.startsWith(args[args.length - 1].toLowerCase(Locale.ROOT))) {
+                matches.add(candidate);
+            }
+        }
+        return matches;
+    }
+
+    private static Result syncList(String list) {
+        switch (list.toLowerCase(Locale.ROOT)) {
+            case "whitelist": return syncWhitelist();
+            case "ops": return syncOps();
+            case "banned-players": return syncBannedPlayers();
+            case "banned-ips": return syncBannedIps();
+            default: return usage();
+        }
+    }
+
+    private static Result pushList(String list) {
+        switch (list.toLowerCase(Locale.ROOT)) {
+            case "whitelist": return pushWhitelist();
+            case "ops": return pushOps();
+            case "banned-players": return pushBannedPlayers();
+            case "banned-ips": return pushBannedIps();
+            default: return usage();
+        }
+    }
+
+    private static Result usage() {
+        return new Result(false, USAGE);
     }
 }
