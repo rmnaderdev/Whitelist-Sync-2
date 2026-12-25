@@ -1,0 +1,9 @@
+plugins {
+    // The version is here and not in settings.gradle because this plugin needs Gradle to
+    // run on Java 25, and settings.gradle plugins are loaded for every module.
+    // Keep it exact, see settings.gradle.
+    id 'com.gtnewhorizons.retrofuturagradle' version '2.0.10'
+    id 'me.shedaniel.unified-publishing'
+}
+
+apply from: "$rootDir/gradle/forge.gradle"

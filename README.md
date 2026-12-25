@@ -5,7 +5,7 @@ Introducing Whitelist Sync!
 
 
 ### A mod that allows you to sync the whitelists, ops list, banned players (Web only), and banned IPs (Web only) from multiple Minecraft servers together using one MySQL db, PostgreSQL db, SQLite db, or the NEW [Whitelist Sync Web](https://whitelistsync.com/getting-started) service!
-This mod listens for whitelist, op, ban, and ban-ip changes (using the normal Minecraft commands) on all of your servers and will update all other servers connected to the same database. It runs on Fabric, NeoForge, and the whole Bukkit family (Spigot, Paper, Purpur & forks).
+This mod listens for whitelist, op, ban, and ban-ip changes (using the normal Minecraft commands) on all of your servers and will update all other servers connected to the same database. It runs on Fabric, NeoForge, Forge 1.7.10, and the whole Bukkit family (Spigot, Paper, Purpur & forks).
 
 ## Whitelist Sync Web
 Whitelist Sync Web is a new service that allows you to sync your whitelist, ops, banned players, and banned IPs across all of your servers in real-time. This service is a paid service, but it does have a free tier for you to try out. This service is the easiest way to sync your servers and requires no setup on your end other than installing the mod and setting the API key. Interested in learning more? [Click here](https://whitelistsync.com/getting-started).
@@ -20,9 +20,11 @@ All releases can be found on the [Modrinth](https://modrinth.com/mod/wlsync2) pa
 For issues with the mod please open an issue on [GitHub](https://github.com/rmnaderdev/Whitelist-Sync-2/issues). For other support requests, feature requests, or other general discussion. Please join the [Discord Server](https://discord.gg/7FMJN4kurr).
 
 ## Supported Forge Versions
-**None — Forge support was removed.** The Forge toolchain (ForgeGradle) does
-not run on Gradle 9, so all Forge modules were dropped. Use the Fabric or
-NeoForge builds, or the Bukkit-family plugin instead.
+- 1.7.10 (the server must run on Java 8; only needed on the server, not by players)
+
+Other Forge versions were dropped because their toolchain (ForgeGradle) does
+not run on Gradle 9. Use the Fabric or NeoForge builds, or the Bukkit-family
+plugin instead.
 - ~~1.21.x~~
 - ~~1.20.x~~
 - ~~1.19.x~~
@@ -83,13 +85,13 @@ Drop the jar into `plugins/`; the config lands in
 - See the Whitelist Sync Web setup on the [dedicated page](https://whitelistsync.com/getting-started)
 
 #### For SQLite database config (Requires self-hosted SQLite database):
-- Download this mod/plugin and add it to your `mods/` folder (Fabric/NeoForge) or `plugins/` folder (Bukkit-family).
+- Download this mod/plugin and add it to your `mods/` folder (Fabric/NeoForge/Forge) or `plugins/` folder (Bukkit-family).
 - Run your server once and set up the config (`whitelistsync2-common.toml` in `config/`, or `plugins/WhitelistSync2/` on Bukkit) and configure your database settings and timers.
 - NOTE: Be sure to make the database path the same for all the servers you want to link together!
 - When the server runs it is going to make a new database unless one already exists. If you want to push your current whitelist to the new database use `/wl push` then you can start all of your other servers and they will sync to the database.
 
 #### For MySQL database (Requires self-hosted MySQL database):
-- Download this mod/plugin and add it to your `mods/` folder (Fabric/NeoForge) or `plugins/` folder (Bukkit-family).
+- Download this mod/plugin and add it to your `mods/` folder (Fabric/NeoForge/Forge) or `plugins/` folder (Bukkit-family).
 - Run your server once and set up the config (`whitelistsync2-common.toml` in `config/`, or `plugins/WhitelistSync2/` on Bukkit) and configure your database settings and timers.
 - Set up your mySQL database IP, port, and authentication as well as the Sync Timer.
 - Run server and make sure the database connects. **Note:** Mod will make its own database and table for you or connect to an existing one.
