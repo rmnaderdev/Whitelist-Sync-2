@@ -78,9 +78,9 @@ tasks.register('addMinecraftVersion') {
 // overwriting any config already there.
 tasks.register('copyConfigToRun') {
     group = 'whitelistsync'
-    description = 'Copy the default config into run/config of each selected Fabric/NeoForge module.'
+    description = 'Copy the default config into run/config of each selected Fabric/NeoForge/Forge module.'
     doLast {
-        subprojects.findAll { it.name.startsWith('fabric-') || it.name.startsWith('neoforge-') }.each { module ->
+        subprojects.findAll { it.name.startsWith('fabric-') || it.name.startsWith('neoforge-') || it.name.startsWith('forge-') }.each { module ->
             copy {
                 from file('WhitelistSyncCore/src/main/resources/whitelistsync2-common.toml')
                 into module.file('run/config')

@@ -4,6 +4,11 @@ pluginManagement {
         maven { url "https://maven.fabricmc.net/" }
         maven { url = 'https://maven.neoforged.net/releases' }
         maven { url "https://maven.architectury.dev/" }
+        // Only RetroFuturaGradle, the Forge 1.7.10 build plugin, comes from here.
+        maven {
+            url = 'https://nexus.gtnewhorizons.com/repository/public/'
+            content { includeGroupByRegex 'com\\.gtnewhorizons(\\..+)?' }
+        }
     }
 }
 
@@ -38,12 +43,13 @@ include ':e2e'
 // configuration don't resolve/decompile every Minecraft version.
 // Selector (first match wins): -Pmc=... on the command line, `mc=...` in local.properties
 // (gitignored; use this for IntelliJ), otherwise "latest".
-//   latest                     newest version of each loader (default) + bukkit + paper
+//   latest                     newest version of fabric and neoforge (default) + bukkit + paper
 //   all                        every version in versions.properties (what CI/release use) + bukkit + paper
 //   bukkit                     the universal Bukkit plugin module (Spigot/Paper/Purpur, 1.8+)
 //   paper                      the Paper/Purpur plugin module (modern paper-api, 1.21+)
 //   1.21.8,26.2                these versions, for every loader that has them
 //   fabric-1.21.8,neoforge-26.2  exact modules
+// Forge modules are left out of `latest` because they need Gradle to run on Java 25.
 def versionsFile = new Properties()
 new File(settingsDir, 'versions.properties').withInputStream { versionsFile.load(it) }
 
@@ -57,12 +63,12 @@ def selector = (settings.providers.gradleProperty('mc').getOrNull() ?: localProp
 def tokens = selector.split(',').collect { it.trim() }.findAll { !it.isEmpty() }
 
 def selectedModules = []
-['fabric', 'neoforge'].each { loader ->
+['fabric', 'neoforge', 'forge'].each { loader ->
     def versions = versionsFile.getProperty(loader).split(',').collect { it.trim() }
     versions.each { v ->
         def module = "${loader}-${v}".toString()
         def selected = tokens.any { t ->
-            t == 'all' || t == module || t == v || (t == 'latest' && v == versions.last())
+            t == 'all' || t == module || t == v || (t == 'latest' && loader != 'forge' && v == versions.last())
         }
         if (selected) {
             selectedModules << module
@@ -86,12 +92,18 @@ if (selectedModules.isEmpty()) {
     throw new GradleException("mc='${selector}' matched no modules. See versions.properties for valid versions.")
 }
 
+// Without this, Gradle fails with an UnsupportedClassVersionError that doesn't say what to do.
+if (selectedModules.any { it.startsWith('forge-') } && JavaVersion.current() < JavaVersion.VERSION_25) {
+    throw new GradleException("The Forge modules need Gradle to run on Java 25 or newer, but it is running on " +
+            "Java ${JavaVersion.current()}. Set JAVA_HOME to a Java 25 JDK.")
+}
+
 // Versioned modules live in <loader>/<mc>/ (project name stays <loader>-<mc>,
 // so -Pmc, CI matrix and task paths are unchanged). Single-module projects
 // (bukkit, paper, WhitelistSyncCore) keep their own root-level dirs.
 selectedModules.each {
     include ":${it}"
-    def m = (it =~ /^(fabric|neoforge)-(.+)$/)
+    def m = (it =~ /^(fabric|neoforge|forge)-(.+)$/)
     if (m.matches()) {
         project(":${it}").projectDir = file("${m[0][1]}/${m[0][2]}")
     }

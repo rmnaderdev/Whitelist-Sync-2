@@ -8,7 +8,6 @@ import org.testcontainers.utility.MountableFile;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -24,6 +23,10 @@ class MinecraftServer extends GenericContainer<MinecraftServer> {
     private static final String IMAGE_RELEASE = "2026.12.1";
 
     private static final String ENV_PREFIX = "e2e.env.";
+
+    private static final Duration BOOT_TIMEOUT = Duration.ofMinutes(5);
+    private static final Duration RCON_TIMEOUT = Duration.ofSeconds(15);
+    private static final int STARTUP_ATTEMPTS = 5;
 
     /** Where a command is typed: Bukkit reports the two as different events. */
     enum CommandSource { CONSOLE, RCON }
@@ -51,10 +54,14 @@ class MinecraftServer extends GenericContainer<MinecraftServer> {
         withLogConsumer(frame -> append(logFile, frame.getUtf8String()));
 
         // The sync thread starts after mod setup, which for plugins is before RCON is up.
-        waitingFor(new WaitAllStrategy()
-                .withStrategy(Wait.forLogMessage(".*Sync thread starting\\.\\.\\..*", 1))
-                .withStrategy(Wait.forLogMessage(".*RCON running on.*", 1))
-                .withStartupTimeout(Duration.ofMinutes(5)));
+        waitingFor(new WaitAllStrategy(WaitAllStrategy.Mode.WITH_INDIVIDUAL_TIMEOUTS_ONLY)
+                .withStrategy(Wait.forLogMessage(".*Sync thread starting\\.\\.\\..*", 1).withStartupTimeout(BOOT_TIMEOUT))
+                .withStrategy(Wait.forLogMessage(".*RCON running on.*", 1).withStartupTimeout(BOOT_TIMEOUT))
+                .withStrategy(Wait.forSuccessfulCommand("rcon-cli list").withStartupTimeout(RCON_TIMEOUT)));
+        // Minecraft 1.14 and 1.15 start the RCON thread before setting its "running" flag.
+        // When the thread checks the flag first, it closes the RCON port for good even
+        // though "RCON running" was logged. Only booting the server again helps.
+        withStartupAttempts(STARTUP_ATTEMPTS);
     }
 
     void run(CommandSource source, String command) throws IOException, InterruptedException {
@@ -86,8 +93,18 @@ class MinecraftServer extends GenericContainer<MinecraftServer> {
     }
 
     /** Reads one of the server's own list files, such as whitelist.json. */
-    String listFile(String name) {
-        return copyFileFromContainer("/data/" + name, in -> new String(in.readAllBytes(), StandardCharsets.UTF_8));
+    String listFile(String name) throws IOException, InterruptedException {
+        // The server rewrites these files in place, so a read can catch one half-written.
+        // They hold one JSON array: without its closing bracket, read again.
+        String json = "";
+        for (int attempt = 0; attempt < 20; attempt++) {
+            json = check("read " + name, execInContainer("cat", "/data/" + name)).strip();
+            if (json.endsWith("]")) {
+                return json;
+            }
+            Thread.sleep(50);
+        }
+        throw new IllegalStateException(name + " is not a complete JSON array: " + json);
     }
 
     private static String property(String name) {
