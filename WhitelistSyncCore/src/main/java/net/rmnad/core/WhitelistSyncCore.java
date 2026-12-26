@@ -98,7 +98,8 @@ public class WhitelistSyncCore {
         } else {
             pollingThread = new WhitelistPollingThread(
                     whitelistService,
-                    errorOnSetup
+                    errorOnSetup,
+                    currentServerControl
             );
             pollingThread.start();
         }

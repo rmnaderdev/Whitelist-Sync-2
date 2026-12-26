@@ -143,6 +143,28 @@ class WhitelistSyncE2ETest {
         assertTrue(reply.contains("Local whitelist up to date with database."), reply);
     }
 
+    /** Commands and a pull use the same database lock, which once froze Bukkit-family servers. */
+    @Test
+    void commandsDuringLargePullDoNotFreezeServer() throws Exception {
+        int lastPulled = 400;
+        for (int i = 101; i <= lastPulled; i++) {
+            SyncedList.WHITELIST.insert(connection, SyncedList.WHITELIST.entry(i));
+        }
+
+        // Longer than one sync interval, so some commands arrive while the entries are pulled.
+        String lastAdded = null;
+        for (int i = 501; i <= 520; i++) {
+            lastAdded = SyncedList.WHITELIST.entry(i);
+            SERVER.run(CommandSource.CONSOLE, SyncedList.WHITELIST.addCommand(lastAdded));
+        }
+
+        String added = lastAdded;
+        await(added + " is active in the database",
+                () -> Boolean.TRUE.equals(SyncedList.WHITELIST.databaseState(connection, added)));
+        String pulled = SyncedList.WHITELIST.entry(lastPulled);
+        await(pulled + " is in whitelist.json", () -> isInServerFile(SyncedList.WHITELIST, pulled));
+    }
+
     private static boolean isInServerFile(SyncedList list, String entry) throws Exception {
         return SERVER.listFile(list.file).contains("\"" + entry + "\"");
     }

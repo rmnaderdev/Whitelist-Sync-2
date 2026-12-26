@@ -2,21 +2,25 @@ package net.rmnad.core.services;
 
 import net.rmnad.core.Log;
 import net.rmnad.core.WhitelistSyncCore;
+import net.rmnad.core.callbacks.IServerControl;
 import net.rmnad.core.logging.LogMessages;
 
 public class WhitelistPollingThread extends Thread {
 
     private final BaseService service;
     private final boolean errorOnSetup;
+    private final IServerControl serverControl;
 
     public WhitelistPollingThread(
             BaseService service,
-            boolean errorOnSetup) {
+            boolean errorOnSetup,
+            IServerControl serverControl) {
 
         this.setName("WhitelistPollingThread");
         this.setDaemon(true);
         this.service = service;
         this.errorOnSetup = errorOnSetup;
+        this.serverControl = serverControl;
     }
 
     @Override
@@ -37,18 +41,10 @@ public class WhitelistPollingThread extends Thread {
 
         while (true) {
             try {
-                service.pullDatabaseWhitelistToLocal();
-
-                if (WhitelistSyncCore.CONFIG.syncOpList) {
-                    service.pullDatabaseOpsToLocal();
-                }
-
-                if (WhitelistSyncCore.CONFIG.syncBannedPlayers) {
-                    service.pullDatabaseBannedPlayersToLocal();
-                }
-
-                if (WhitelistSyncCore.CONFIG.syncBannedIps) {
-                    service.pullDatabaseBannedIpsToLocal();
+                // A pull compares the database with the server's list files, so let the
+                // changes from the previous one land first.
+                if (!serverControl.hasPendingChanges()) {
+                    pullDatabaseToLocal();
                 }
             } catch (Exception e) {
                 Log.error(LogMessages.ERROR_WHITELIST_SYNC_THREAD, e);
@@ -60,6 +56,22 @@ public class WhitelistPollingThread extends Thread {
                 Log.debug("WhitelistPollingThread interrupted. Exiting.");
                 return;
             }
+        }
+    }
+
+    private void pullDatabaseToLocal() {
+        service.pullDatabaseWhitelistToLocal();
+
+        if (WhitelistSyncCore.CONFIG.syncOpList) {
+            service.pullDatabaseOpsToLocal();
+        }
+
+        if (WhitelistSyncCore.CONFIG.syncBannedPlayers) {
+            service.pullDatabaseBannedPlayersToLocal();
+        }
+
+        if (WhitelistSyncCore.CONFIG.syncBannedIps) {
+            service.pullDatabaseBannedIpsToLocal();
         }
     }
 }
