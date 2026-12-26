@@ -5,6 +5,10 @@
 syncTimer = 60
 #Option on whether to sync the server's op list to the database.
 syncOpList = false
+#Option on whether to sync the server's banned players to the database. (MYSQL, POSTGRESQL and SQLITE modes only. For WEB mode, use webSyncBannedPlayers.)
+syncBannedPlayers = false
+#Option on whether to sync the server's banned IPs to the database. (MYSQL, POSTGRESQL and SQLITE modes only. For WEB mode, use webSyncBannedIps.)
+syncBannedIps = false
 #Mode for the database. To use the WEB service, go to https://whitelistsync.com/ for instructions.
 #Allowed Values: MYSQL, POSTGRESQL, SQLITE, WEB
 databaseMode = "SQLITE"
@@ -23,6 +27,8 @@ mysqlPassword = "password"
 #Port for your mySQL server.
 #Range: 1 ~ 65535
 mysqlPort = 3306
+#Use SSL for the mySQL connection if the server supports it (falls back to an unencrypted connection if not).
+mysqlUseSsl = false
 #PostgreSQL configuration (To enable PostgreSQL, refer to the mode setting in the general configuration). The database must already exist.
 [postgresql]
 #IP for your PostgreSQL server.
