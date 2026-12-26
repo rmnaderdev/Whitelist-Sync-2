@@ -2,8 +2,8 @@
 //
 //   ./gradlew :e2e:test -Pmc=fabric-1.21.8 -Pe2e=fabric-1.21.8
 //
-// `-Pe2e` is <loader>-<server version>: fabric-1.21.8, neoforge-26.3, paper-1.21.8 or
-// bukkit-1.8.8. For the plugins the version only picks the server, since each has one
+// `-Pe2e` is <loader>-<server version>: fabric-1.21.8, neoforge-26.3, forge-1.7.10,
+// paper-1.21.8 or bukkit-1.8.8. For the plugins the version only picks the server, since each has one
 // jar for all versions. Without it the tests are skipped, so a plain `./gradlew build`
 // never needs Docker. When the module is also selected with `-Pmc` its jar is built
 // first, otherwise the jar already in /target is used.
@@ -66,9 +66,9 @@ test {
     }
 
     if (target != null) {
-        def matcher = target =~ /^(fabric|neoforge|paper|bukkit)-(\d+(?:\.\d+)+)$/
+        def matcher = target =~ /^(fabric|neoforge|forge|paper|bukkit)-(\d+(?:\.\d+)+)$/
         if (!matcher.matches()) {
-            throw new GradleException("e2e='${target}' is not valid, expected <fabric|neoforge|paper|bukkit>-<mcver>.")
+            throw new GradleException("e2e='${target}' is not valid, expected <fabric|neoforge|forge|paper|bukkit>-<mcver>.")
         }
         def loader = matcher[0][1]
         def mcVersion = matcher[0][2]
@@ -94,6 +94,9 @@ test {
                 serverEnv.MODRINTH_PROJECTS = "fabric-api:${props.fabric_version}"
                 // Same rule as gradle/fabric.gradle: mojmap modules are Java 25 bytecode.
                 javaVersion = props.fabric_gen == 'mojmap' ? 25 : 21
+            } else if (loader == 'forge') {
+                serverEnv.FORGE_VERSION = props.forge_version
+                javaVersion = 8
             } else {
                 serverEnv.NEOFORGE_VERSION = props.neo_version
                 javaVersion = props.java_version

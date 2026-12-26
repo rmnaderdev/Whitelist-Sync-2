@@ -29,6 +29,9 @@ class WhitelistSyncE2ETest {
 
     private static final Duration SYNC_TIMEOUT = Duration.ofSeconds(20);
 
+    // Forge 1.7.10 logs this about its own jar on every start.
+    private static final String HARMLESS_ERROR = "FML appears to be missing any signature data";
+
     private static final Network NETWORK = Network.newNetwork();
 
     @Container
@@ -89,6 +92,7 @@ class WhitelistSyncE2ETest {
 
         List<String> errors = logs.lines()
                 .filter(line -> line.contains("ERROR]") || line.contains("FATAL]"))
+                .filter(line -> !line.contains(HARMLESS_ERROR))
                 // Expected: the universal plugin declares no api-version. Paper 1.17 and 1.18
                 // log this notice as an error, other versions as a warning.
                 .filter(line -> !line.contains("Initializing Legacy Material Support."))

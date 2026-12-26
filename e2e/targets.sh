@@ -17,7 +17,7 @@ plugin_versions() {
 
 targets() {
   local loader versions
-  for loader in fabric neoforge; do
+  for loader in fabric neoforge forge; do
     versions=$(mod_versions "$loader")
     [ "$mode" = all ] || versions=$(tail -n 1 <<<"$versions")
     sed "s/^/$loader-/" <<<"$versions"

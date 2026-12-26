@@ -1,0 +1,107 @@
+// Build logic for the legacy Forge modules (Java 8), applied from each forge-* subproject.
+// The subproject's build.gradle declares the plugins; its gradle.properties supplies the
+// Minecraft and Forge versions.
+
+version = project.mod_version
+group = project.mod_group_id
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(8)
+    }
+}
+
+minecraft {
+    mcVersion = project.minecraft_version
+    // Generates the Tags class, so @Mod can use the version from version.txt.
+    injectedTags.put('VERSION', project.version)
+}
+
+tasks.named('injectTags') {
+    outputClassName = 'net.rmnad.whitelistsyncmod.Tags'
+}
+
+// The logger is the same for every loader that logs through log4j.
+sourceSets.main.java.srcDir "$rootDir/common/log4j/java"
+
+configurations {
+    shade
+    implementation.extendsFrom shade
+}
+
+dependencies {
+    // Core library (shaded into the mod jar)
+    shade project(path: ':WhitelistSyncCore', configuration: 'shadow')
+}
+
+processResources {
+    def props = [
+            mod_id         : project.mod_id,
+            mod_name       : project.mod_name,
+            mod_description: project.mod_description,
+            mod_version    : project.version,
+            mod_authors    : project.mod_authors,
+            mod_page       : project.mod_page,
+            minecraft_version: project.minecraft_version
+    ]
+    inputs.properties(props)
+    filesMatching('mcmod.info') {
+        expand props
+    }
+}
+
+shadowJar {
+    // Uses readable Minecraft names, so it only works in a dev environment.
+    archiveClassifier = 'dev-shadow'
+    configurations = [project.configurations.shade]
+    // Forge scans every class in the jar and can't read Java 9+ ones.
+    exclude 'META-INF/versions/**'
+    mergeServiceFiles()
+}
+
+// The released jar: shadowJar with Minecraft names mapped back to the ones servers use.
+tasks.named('reobfJar') {
+    inputJar = tasks.named('shadowJar').flatMap { it.archiveFile }
+    archiveBaseName = 'WhitelistSync'
+    archiveClassifier = "forge-${minecraft_version}"
+    destinationDirectory = file "$rootDir/target"
+}
+
+def changeLogProvider = rootProject.providers.fileContents(
+        rootProject.layout.projectDirectory.file("CHANGELOG.md")
+).asText
+
+unifiedPublishing {
+    project {
+        changelog = changeLogProvider.present ? changeLogProvider.get() : "No changelog."
+        releaseType = "release"
+        gameVersions = [minecraft_version]
+        gameLoaders = ["forge"]
+        mainPublication tasks.reobfJar
+        var cfToken = System.getenv("CF_TOKEN")
+        System.println("Curseforge token: ${cfToken != null}")
+        if (cfToken != null && System.getenv("GITHUB_REF")?.startsWith("refs/tags/")) {
+            curseforge {
+                token = cfToken
+                id = "274793"
+                // CurseForge requires an environment tag alongside game versions; this mod is server-only
+                gameVersions = [minecraft_version, "Server"]
+                displayName = "WhitelistSync-${project.version}-forge-${minecraft_version}"
+            }
+        } else {
+            System.out.println("Curseforge publication skipped.")
+        }
+        var mrToken = System.getenv("MODRINTH_TOKEN")
+        System.println("Modrinth token: ${mrToken != null}")
+        if (mrToken != null && System.getenv("GITHUB_REF")?.startsWith("refs/tags/")) {
+            modrinth {
+                token = mrToken
+                id = "DcCsQ8S5"
+                displayName = "Whitelist Sync (Forge ${minecraft_version})"
+                version = "${minecraft_version}-${project.version}"
+            }
+        } else {
+            System.out.println("Modrinth publication skipped.")
+        }
+    }
+}

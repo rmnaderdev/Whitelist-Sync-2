@@ -69,6 +69,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
+          # The last one listed runs Gradle. The Forge module needs that to be 25.
           java-version: |
             21
             25
