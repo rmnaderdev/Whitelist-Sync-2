@@ -31,6 +31,8 @@ NeoForge builds, or the Bukkit-family plugin instead.
 - ~~1.12.2~~
 
 ## Supported Fabric Versions
+- 26.4.1
+- 26.4
 - 26.3
 - 26.2
 - 26.1.2
@@ -48,6 +50,8 @@ NeoForge builds, or the Bukkit-family plugin instead.
 - 1.20.1
 
 ## Supported NeoForge Versions
+- 26.4.1
+- 26.4
 - 26.3
 - 26.2
 - 26.1.2
@@ -65,7 +69,7 @@ NeoForge builds, or the Bukkit-family plugin instead.
 Two plugin jars, pick one:
 - `WhitelistSync-<version>-bukkit-universal.jar` — **universal**: Spigot,
   Paper, Purpur & every other Bukkit fork, MC **1.7.10 through the latest
-  release** (verified end-to-end on Paper 1.7.10 through 26.3).
+  release** (verified end-to-end on Paper 1.7.10 through 26.4.1).
 - `WhitelistSync-<version>-paper-universal.jar` — **Paper/Purpur only, MC
   1.21+**: same plugin built on the modern Paper API (profile bans store
   uuid + name).

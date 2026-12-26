@@ -47,7 +47,7 @@ Dependency and release automation configured by the maintainer (for example, rel
 Only the modules you select are loaded, so import doesn't decompile every Minecraft version.
 By default **only the latest** Fabric and NeoForge modules are included.
 
-1. Open the repo root as a Gradle project (JDK 21 for Gradle is fine; toolchains for Java 21/25 are auto-provisioned).
+1. Open the repo root as a Gradle project (launching Gradle from JDK 21 is fine: it runs itself on JDK 25, and the Java 21/25 toolchains are auto-provisioned).
 2. To work on another version, create `local.properties` (gitignored) in the repo root:
    ```properties
    mc=1.21.8
