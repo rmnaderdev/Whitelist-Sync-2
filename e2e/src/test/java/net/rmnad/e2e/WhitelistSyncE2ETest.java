@@ -93,6 +93,9 @@ class WhitelistSyncE2ETest {
         List<String> errors = logs.lines()
                 .filter(line -> line.contains("ERROR]") || line.contains("FATAL]"))
                 .filter(line -> !line.contains(HARMLESS_ERROR))
+                // Expected: the universal plugin declares no api-version. Paper 1.17 and 1.18
+                // log this notice as an error, other versions as a warning.
+                .filter(line -> !line.contains("Initializing Legacy Material Support."))
                 .toList();
         assertEquals(List.of(), errors, "server logged errors");
     }
@@ -144,7 +147,7 @@ class WhitelistSyncE2ETest {
         assertTrue(reply.contains("Local whitelist up to date with database."), reply);
     }
 
-    private static boolean isInServerFile(SyncedList list, String entry) {
+    private static boolean isInServerFile(SyncedList list, String entry) throws Exception {
         return SERVER.listFile(list.file).contains("\"" + entry + "\"");
     }
 
