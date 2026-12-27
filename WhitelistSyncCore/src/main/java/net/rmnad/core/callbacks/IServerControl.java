@@ -16,4 +16,12 @@ public interface IServerControl {
 
     void checkWhitelistEnabled();
     void versionCheck();
+
+    /**
+     * Whether changes from earlier calls are still being applied. The server's list files
+     * may be half-written until then. Always false when the methods above apply right away.
+     */
+    default boolean hasPendingChanges() {
+        return false;
+    }
 }

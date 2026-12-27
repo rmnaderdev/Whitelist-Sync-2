@@ -16,36 +16,15 @@ import org.bukkit.plugin.Plugin;
 
 import java.time.Instant;
 import java.util.UUID;
-import java.util.concurrent.ExecutionException;
 
 public class PaperServerControl implements IServerControl {
 
     private final Plugin plugin;
+    private final MainThreadChanges mainThread;
 
     public PaperServerControl(Plugin plugin) {
         this.plugin = plugin;
-    }
-
-    // The Bukkit API is not thread-safe, while the core calls these methods from
-    // its polling/socket threads. Marshal every mutation onto the main thread
-    // and block until applied, so the service sees the same synchronous
-    // behavior as on the mod loaders.
-    private void runOnMainThread(Runnable task) {
-        if (Bukkit.isPrimaryThread()) {
-            task.run();
-            return;
-        }
-        try {
-            Bukkit.getScheduler().callSyncMethod(plugin, () -> {
-                task.run();
-                return null;
-            }).get();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            Log.error("Interrupted while applying change on the server thread", e);
-        } catch (ExecutionException e) {
-            Log.error("Error applying change on the server thread", e);
-        }
+        this.mainThread = new MainThreadChanges(plugin);
     }
 
     private ProfileBanList profileBanList() {
@@ -56,36 +35,36 @@ public class PaperServerControl implements IServerControl {
         return Bukkit.getBanList(BanListType.IP);
     }
 
-    // The (uuid, name) resolution happens before marshaling, on the core's
+    // The (uuid, name) resolution happens before queueing, on the core's
     // background thread — resolving an uncached name can block on a Mojang
     // lookup, which must never run on the server thread.
     @Override
     public void addWhitelistPlayer(UUID uuid, String name) {
         OfflinePlayer player = OfflinePlayerResolver.resolve(uuid, name);
-        runOnMainThread(() -> player.setWhitelisted(true));
+        mainThread.apply("whitelist:" + uuid, () -> player.setWhitelisted(true));
     }
 
     @Override
     public void removeWhitelistPlayer(UUID uuid, String name) {
         OfflinePlayer player = OfflinePlayerResolver.resolve(uuid, name);
-        runOnMainThread(() -> player.setWhitelisted(false));
+        mainThread.apply("whitelist:" + uuid, () -> player.setWhitelisted(false));
     }
 
     @Override
     public void addOpPlayer(UUID uuid, String name) {
         OfflinePlayer player = OfflinePlayerResolver.resolve(uuid, name);
-        runOnMainThread(() -> player.setOp(true));
+        mainThread.apply("op:" + uuid, () -> player.setOp(true));
     }
 
     @Override
     public void removeOpPlayer(UUID uuid, String name) {
         OfflinePlayer player = OfflinePlayerResolver.resolve(uuid, name);
-        runOnMainThread(() -> player.setOp(false));
+        mainThread.apply("op:" + uuid, () -> player.setOp(false));
     }
 
     @Override
     public void addBannedPlayer(UUID uuid, String name, String reason) {
-        runOnMainThread(() -> {
+        mainThread.apply("ban:" + uuid, () -> {
             // Profile bans store uuid + name, unlike the legacy name ban.
             // (Instant) null disambiguates the Instant/Duration overloads.
             profileBanList().addBan(Bukkit.createProfile(uuid, name), reason, (Instant) null, "WhitelistSync2");
@@ -101,12 +80,12 @@ public class PaperServerControl implements IServerControl {
 
     @Override
     public void removeBannedPlayer(UUID uuid, String name) {
-        runOnMainThread(() -> profileBanList().pardon(Bukkit.createProfile(uuid, name)));
+        mainThread.apply("ban:" + uuid, () -> profileBanList().pardon(Bukkit.createProfile(uuid, name)));
     }
 
     @Override
     public void addBannedIp(String ip, String reason) {
-        runOnMainThread(() -> {
+        mainThread.apply("ban-ip:" + ip, () -> {
             // InetAddresses.forString parses without a DNS lookup; the typed
             // IpBanList keys on InetAddress rather than String.
             ipBanList().addBan(InetAddresses.forString(ip), reason, (Instant) null, "WhitelistSync2");
@@ -123,17 +102,22 @@ public class PaperServerControl implements IServerControl {
 
     @Override
     public void removeBannedIp(String ip) {
-        runOnMainThread(() -> ipBanList().pardon(InetAddresses.forString(ip)));
+        mainThread.apply("ban-ip:" + ip, () -> ipBanList().pardon(InetAddresses.forString(ip)));
     }
 
     @Override
     public void checkWhitelistEnabled() {
-        runOnMainThread(() -> {
+        mainThread.apply("whitelist-enabled", () -> {
             if (!Bukkit.getServer().hasWhitelist()) {
                 Log.info(LogMessages.WARN_WHITELIST_NOT_ENABLED);
                 Bukkit.getServer().setWhitelist(true);
             }
         });
+    }
+
+    @Override
+    public boolean hasPendingChanges() {
+        return mainThread.hasPending();
     }
 
     @Override
