@@ -1,6 +1,7 @@
 package net.rmnad.whitelistsyncmod;
 
 import net.neoforged.bus.api.SubscribeEvent;
+import net.minecraft.server.MinecraftServer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
@@ -9,6 +10,7 @@ import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.rmnad.core.WhitelistSyncCore;
 import net.rmnad.core.Log;
 import net.rmnad.core.logging.LogMessages;
+import net.rmnad.core.sync.MainThreadServerControl;
 
 
 @Mod(WhitelistSync2.MODID)
@@ -35,7 +37,8 @@ public class WhitelistSync2
     // Server Started Event
     @SubscribeEvent
     public void onServerStarted(ServerStartedEvent event) {
-        WhitelistSyncCore.SetupWhitelistSync(new ServerControl(event.getServer()));
+        MinecraftServer server = event.getServer();
+        WhitelistSyncCore.SetupWhitelistSync(new MainThreadServerControl(new ServerControl(server), server));
     }
 
     @SubscribeEvent

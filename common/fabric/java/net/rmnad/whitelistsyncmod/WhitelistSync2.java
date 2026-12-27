@@ -7,6 +7,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.rmnad.core.Log;
 import net.rmnad.core.WhitelistSyncCore;
 import net.rmnad.core.logging.LogMessages;
+import net.rmnad.core.sync.MainThreadServerControl;
 
 public class WhitelistSync2 implements ModInitializer {
 	public static final String MODID = "whitelistsync2";
@@ -20,7 +21,7 @@ public class WhitelistSync2 implements ModInitializer {
 		ServerLifecycleEvents.SERVER_STARTED.register(server -> {
 			// Register config
 			WhitelistSyncCore.LoadConfig();
-			WhitelistSyncCore.SetupWhitelistSync(new ServerControl(server));
+			WhitelistSyncCore.SetupWhitelistSync(new MainThreadServerControl(new ServerControl(server), server));
 		});
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
 			WhitelistSyncCore.ShutdownWhitelistSync();
