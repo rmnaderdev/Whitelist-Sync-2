@@ -47,7 +47,7 @@ Dependency and release automation configured by the maintainer (for example, rel
 Only the modules you select are loaded, so import doesn't decompile every Minecraft version.
 By default **only the latest** Fabric and NeoForge modules are included.
 
-1. Open the repo root as a Gradle project (JDK 21 for Gradle is fine, except for the Forge module, which needs JDK 25; toolchains for Java 8/21/25 are auto-provisioned).
+1. Open the repo root as a Gradle project (launching Gradle from JDK 21 is fine: it runs itself on JDK 25, and the Java 8/21/25 toolchains are auto-provisioned).
 2. To work on another version, create `local.properties` (gitignored) in the repo root:
    ```properties
    mc=1.21.8
@@ -61,8 +61,8 @@ By default **only the latest** Fabric and NeoForge modules are included.
 | `latest` (default) | newest version of Fabric and NeoForge |
 | `1.21.8` or `1.21.8,26.2` | those versions, for every loader that has them |
 | `fabric-1.21.8,neoforge-26.2` | exact modules |
-| `forge-1.7.10` | the Forge module (run Gradle on JDK 25) |
-| `all` | everything in `versions.properties` (slow; only needed to build everything; run Gradle on JDK 25) |
+| `forge-1.7.10` | the Forge module |
+| `all` | everything in `versions.properties` (slow; only needed to build everything) |
 
 Tip: IntelliJ's Gradle run configurations accept `-Pmc=...` in "Run" arguments; PowerShell users must quote args containing commas/dots, e.g. `"-Pmc=1.21.8,26.2"`.
 

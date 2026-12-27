@@ -16,7 +16,7 @@ Whitelist Sync 2 is a Minecraft mod that synchronizes whitelists, ops, and bans 
 ./gradlew build                                      # Latest Fabric and NeoForge + bukkit + paper + core tests
 ./gradlew build -Pmc=all                             # Everything in versions.properties (slow)
 ./gradlew :fabric-1.21.8:build -Pmc=fabric-1.21.8    # One subproject
-./gradlew :forge-1.7.10:build -Pmc=forge-1.7.10      # Forge; run Gradle on JDK 25
+./gradlew :forge-1.7.10:build -Pmc=forge-1.7.10      # Forge
 ./gradlew :WhitelistSyncCore:test                    # Core unit tests only
 ./gradlew :e2e:test -Pmc=fabric-1.21.8 -Pe2e=fabric-1.21.8  # Real-server tests (needs Docker)
 ./gradlew :e2e:test -Pmc=bukkit -Pe2e=bukkit-1.8.8   # Same, universal plugin on a 1.8.8 server
@@ -30,7 +30,7 @@ Whitelist Sync 2 is a Minecraft mod that synchronizes whitelists, ops, and bans 
 
 **End-to-end tests:** `e2e/` runs a built jar on a real server in Docker (Testcontainers + `itzg/minecraft-server`) against PostgreSQL: boot, vanilla commands from console and RCON, database changes pulled to the server, and `/wl`. `-Pe2e` takes `fabric-<mc>`, `neoforge-<mc>`, `forge-<mc>`, `paper-<mc>` or `bukkit-<mc>` (for the plugins the version only picks the server; both run on Paper). Needs Docker and network access; server logs land in `e2e/build/server-logs/`. If the module isn't selected with `-Pmc`, the jar already in `/target` is tested. Not covered, so verify in-game: commands typed by players, kicking online players, online-mode servers (tests run in offline mode to use made-up names), and MySQL, SQLite and Web modes.
 
-**Toolchains:** the Fabric/NeoForge/Forge modules declare a Java toolchain per generation (1.20.1/1.21.x → Java 21, 26.x → Java 25; Forge 1.7.10 → Java 8), auto-provisioned via the foojay resolver. `WhitelistSyncCore`, `bukkit` and `paper` declare none and compile with the JDK running Gradle, so launch Gradle on JDK 21 or newer (25 for Forge). Produced jars land in `/target/WhitelistSync-<version>-<loader>-<mcver>.jar` (plugins: `-bukkit-universal.jar`, `-paper-universal.jar`).
+**Toolchains:** the Fabric/NeoForge/Forge modules declare a Java toolchain per generation (1.20.1/1.21.x → Java 21, 26.x → Java 25; Forge 1.7.10 → Java 8), auto-provisioned via the foojay resolver. `WhitelistSyncCore`, `bukkit` and `paper` declare none and compile with the JDK running Gradle. Gradle itself runs on JDK 25 (Loom 1.18+ and the Forge plugin require it): `gradle/gradle-daemon-jvm.properties` makes it find or download one, so launching from JDK 21 works. Produced jars land in `/target/WhitelistSync-<version>-<loader>-<mcver>.jar` (plugins: `-bukkit-universal.jar`, `-paper-universal.jar`).
 
 ## Architecture
 
