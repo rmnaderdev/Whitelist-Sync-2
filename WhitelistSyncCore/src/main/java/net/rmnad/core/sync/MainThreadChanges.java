@@ -1,8 +1,6 @@
-package net.rmnad.whitelistsyncplugin;
+package net.rmnad.core.sync;
 
 import net.rmnad.core.Log;
-import org.bukkit.Bukkit;
-import org.bukkit.plugin.Plugin;
 
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -10,17 +8,19 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Applies changes from the sync database on the main thread, since the Bukkit API is
- * not thread-safe and the core calls in from its sync threads.
+ * Applies changes from the sync database on the server's main thread, for platforms whose
+ * player lists are not thread-safe. The core calls in from its sync threads.
  *
  * Never waits for the main thread: the caller can hold the sync service's lock, and the
  * main thread needs that lock when it handles a command, so waiting freezes the server.
  */
-final class MainThreadChanges {
+public final class MainThreadChanges {
 
     // The server rewrites the whole list file for every change, so thousands of changes
     // in one tick would stall it for many seconds.
-    private static final long MAX_NANOS_PER_TICK = TimeUnit.MILLISECONDS.toNanos(10);
+    static final long MAX_NANOS_PER_TICK = TimeUnit.MILLISECONDS.toNanos(10);
+
+    private final Thread mainThread = Thread.currentThread();
 
     // Only the latest change per entry, so an old change can't undo a newer one.
     // Guarded by its own lock, which is never held while a change runs.
@@ -28,18 +28,16 @@ final class MainThreadChanges {
     // Whether a change taken from the queue may still be running. Same lock.
     private boolean applying;
 
-    /** Must be created while the plugin is enabled. Bukkit stops the task on disable. */
-    MainThreadChanges(Plugin plugin) {
-        Bukkit.getScheduler().runTaskTimer(plugin, this::applyPending, 1L, 1L);
-    }
+    /** Must be created on the main thread. */
+    public MainThreadChanges() {}
 
     /**
-     * Runs the change now on the main thread, otherwise soon after on a later tick.
+     * Runs the change now when called on the main thread, otherwise on a later tick.
      *
      * @param entry what is changed, such as "op:" and a UUID; replaces a pending change with the same entry
      */
-    void apply(String entry, Runnable change) {
-        if (!Bukkit.isPrimaryThread()) {
+    public void apply(String entry, Runnable change) {
+        if (Thread.currentThread() != mainThread) {
             synchronized (pending) {
                 pending.put(entry, change);
             }
@@ -51,13 +49,15 @@ final class MainThreadChanges {
         run(change);
     }
 
-    boolean hasPending() {
+    /** For {@link net.rmnad.core.callbacks.IServerControl#hasPendingChanges()}. */
+    public boolean hasPending() {
         synchronized (pending) {
             return applying || !pending.isEmpty();
         }
     }
 
-    private void applyPending() {
+    /** Applies pending changes until this tick's time is used up. Call once per tick on the main thread. */
+    public void applyPending() {
         long start = System.nanoTime();
         Runnable change;
         while ((change = next()) != null) {

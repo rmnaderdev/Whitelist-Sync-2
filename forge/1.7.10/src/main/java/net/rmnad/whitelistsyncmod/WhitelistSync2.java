@@ -55,7 +55,7 @@ public class WhitelistSync2 {
     @SubscribeEvent
     public void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase == TickEvent.Phase.START) {
-            serverControl.runPendingChanges();
+            serverControl.onServerTick();
         }
     }
 

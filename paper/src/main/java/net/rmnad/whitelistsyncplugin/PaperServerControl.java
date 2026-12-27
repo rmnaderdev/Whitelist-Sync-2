@@ -7,6 +7,7 @@ import net.rmnad.core.Log;
 import net.rmnad.core.callbacks.IServerControl;
 import net.rmnad.core.logging.LogMessages;
 import net.rmnad.core.services.VersionChecker;
+import net.rmnad.core.sync.MainThreadChanges;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.ban.IpBanList;
@@ -20,11 +21,13 @@ import java.util.UUID;
 public class PaperServerControl implements IServerControl {
 
     private final Plugin plugin;
-    private final MainThreadChanges mainThread;
+    // The Bukkit API is not thread-safe, so changes must run on the main thread.
+    private final MainThreadChanges mainThread = new MainThreadChanges();
 
     public PaperServerControl(Plugin plugin) {
         this.plugin = plugin;
-        this.mainThread = new MainThreadChanges(plugin);
+        // Bukkit stops this task when the plugin is disabled.
+        Bukkit.getScheduler().runTaskTimer(plugin, mainThread::applyPending, 1L, 1L);
     }
 
     private ProfileBanList profileBanList() {
