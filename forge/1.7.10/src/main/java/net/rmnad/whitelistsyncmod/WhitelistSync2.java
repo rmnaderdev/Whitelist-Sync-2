@@ -13,6 +13,10 @@ import net.minecraftforge.common.MinecraftForge;
 import net.rmnad.core.Log;
 import net.rmnad.core.WhitelistSyncCore;
 import net.rmnad.core.logging.LogMessages;
+import net.rmnad.core.sync.MainThreadServerControl;
+
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 // acceptableRemoteVersions = "*": players can join without having the mod installed.
 @Mod(modid = WhitelistSync2.MODID, name = "Whitelist Sync 2", version = Tags.VERSION, acceptableRemoteVersions = "*")
@@ -20,9 +24,8 @@ public class WhitelistSync2 {
 
     public static final String MODID = "whitelistsync2";
 
-    // Null until a dedicated server has started. Single-player worlds have no whitelist to
-    // sync, and lack some of the server methods the mod calls.
-    private ServerControl serverControl;
+    // Forge 1.7.10 has no way to run a task on the server thread, so onServerTick does it.
+    private final Queue<Runnable> serverThreadTasks = new ConcurrentLinkedQueue<>();
 
     @Mod.EventHandler
     public void onPreInit(FMLPreInitializationEvent event) {
@@ -42,27 +45,29 @@ public class WhitelistSync2 {
     @Mod.EventHandler
     public void onServerStarted(FMLServerStartedEvent event) {
         MinecraftServer server = MinecraftServer.getServer();
+        // Single-player worlds have no whitelist to sync, and lack some of the server
+        // methods the mod calls.
         if (!server.isDedicatedServer()) {
             return;
         }
 
-        serverControl = new ServerControl(server);
         FMLCommonHandler.instance().bus().register(this);
         MinecraftForge.EVENT_BUS.register(new CommandsListener());
-        WhitelistSyncCore.SetupWhitelistSync(serverControl);
+        WhitelistSyncCore.SetupWhitelistSync(new MainThreadServerControl(new ServerControl(server), serverThreadTasks::add));
     }
 
     @SubscribeEvent
     public void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase == TickEvent.Phase.START) {
-            serverControl.onServerTick();
+            Runnable task = serverThreadTasks.poll();
+            if (task != null) {
+                task.run();
+            }
         }
     }
 
     @Mod.EventHandler
     public void onServerStopping(FMLServerStoppingEvent event) {
-        if (serverControl != null) {
-            WhitelistSyncCore.ShutdownWhitelistSync();
-        }
+        WhitelistSyncCore.ShutdownWhitelistSync();
     }
 }

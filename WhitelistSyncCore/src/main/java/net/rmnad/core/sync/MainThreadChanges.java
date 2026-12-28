@@ -35,18 +35,20 @@ public final class MainThreadChanges {
      * Runs the change now when called on the main thread, otherwise on a later tick.
      *
      * @param entry what is changed, such as "op:" and a UUID; replaces a pending change with the same entry
+     * @return whether the change ran now
      */
-    public void apply(String entry, Runnable change) {
+    public boolean apply(String entry, Runnable change) {
         if (Thread.currentThread() != mainThread) {
             synchronized (pending) {
                 pending.put(entry, change);
             }
-            return;
+            return false;
         }
         synchronized (pending) {
             pending.remove(entry);
         }
         run(change);
+        return true;
     }
 
     /** For {@link net.rmnad.core.callbacks.IServerControl#hasPendingChanges()}. */
