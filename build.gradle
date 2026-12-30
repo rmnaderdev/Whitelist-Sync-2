@@ -32,6 +32,7 @@ clean {
 }
 
 apply from: "$rootDir/gradle/test-servers.gradle"
+apply from: "$rootDir/gradle/publishing.gradle"
 
 // Scaffolds a new loader module by copying an existing one and registering it in versions.properties.
 //   ./gradlew addMinecraftVersion -PnewLoader=fabric -PnewMc=1.21.12 -PfromMc=1.21.11

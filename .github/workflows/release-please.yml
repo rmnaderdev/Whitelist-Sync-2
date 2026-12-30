@@ -4,6 +4,11 @@ on:
     branches:
       - master
 
+# One at a time: two runs updating the release PR at once make one of them fail.
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
 permissions:
   contents: write
   issues: write

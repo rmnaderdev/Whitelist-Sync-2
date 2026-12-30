@@ -22,6 +22,7 @@ Whitelist Sync 2 is a Minecraft mod that synchronizes whitelists, ops, and bans 
 ./gradlew :e2e:test -Pmc=bukkit -Pe2e=bukkit-1.8.8   # Same, universal plugin on a 1.8.8 server
 ./gradlew serversUp "-Pservers=fabric-1.21.8,bukkit-1.8.8"  # Local test servers to join by hand (needs Docker)
 ./gradlew serversDown                                # Stop them (-Pwipe also deletes worlds and databases)
+./gradlew verifyPublishing -PwithoutTokens           # Check publishing settings against Modrinth, uploads nothing
 ./gradlew clean                                      # Delete /target
 ./gradlew copyConfigToRun                            # Copy default config into run/config of selected mod modules (overwrites)
 ```
@@ -106,7 +107,8 @@ This copies the module, rewrites `minecraft_version*`, and appends the version t
 `build.yml` and `publish.yml` generate their job matrix from `versions.properties`, one job per module, on `ubuntu-latest`.
 
 - **PR builds:** `.github/workflows/build.yml` runs `./gradlew :<module>:build -Pmc=<module>` for every module, plus a `core-tests` job running `:WhitelistSyncCore:test`.
-- **Real-server tests:** `.github/workflows/e2e.yml` runs `:e2e:test` on the latest mod versions and the oldest/newest plugin servers for PRs, and on everything nightly and before publishing. `e2e/targets.sh` builds the list from `versions.properties` (all loaders) and the `gameVersions` in `gradle/bukkit.gradle` and `gradle/paper.gradle`.
+- **Real-server tests:** `.github/workflows/e2e.yml` runs `:e2e:test` on the latest mod versions and the oldest/newest plugin servers for PRs, and on everything nightly, on the release PR and before publishing. `e2e/targets.sh` builds the list from `versions.properties` (all loaders) and the `gameVersions` in `gradle/bukkit.gradle` and `gradle/paper.gradle`.
+- **Publishing check:** `.github/workflows/verify-publishing.yml` runs `verifyPublishing` on PRs (not from forks, which have no tokens), nightly and before publishing. It checks both API tokens, every module's Minecraft versions and loaders on Modrinth and CurseForge, and that `version.txt`, the release-please manifest and `CHANGELOG.md` agree. The task and what each module is published as both live in `gradle/publishing.gradle`.
 - **Gradle cache:** `.github/workflows/gradle-cache.yml` builds `latest` on pushes to `master` (and twice a week, since GitHub drops caches unused for 7 days) and saves the shared Gradle cache. Build, real-server test and publish jobs only read it. Per-version Minecraft files are excluded to stay under GitHub's 10 GB limit. Keep plugin versions in `settings.gradle` exact (no `-SNAPSHOT` or `+`), or Gradle re-checks them online despite the cache.
 - **Versioning:** `.github/workflows/release-please.yml` runs on pushes to `master` and maintains the release PR (`version.txt`, `CHANGELOG.md`) from Conventional Commits; merging that PR creates the tag.
 - **Releases:** `.github/workflows/publish.yml` triggers on `v*` tags, builds every module, attaches the jars to the GitHub release, and runs `publishUnified` per module (Modrinth + CurseForge; the Bukkit-family plugins go to Modrinth only). The upload waits for the real-server tests to pass on those jars; the GitHub release does not. Publishing needs `MODRINTH_TOKEN`/`CF_TOKEN` and is skipped unless `GITHUB_REF` is a tag.

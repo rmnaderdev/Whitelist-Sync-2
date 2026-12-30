@@ -24,25 +24,17 @@ jobs:
           echo "projects=[$json]" >> "$GITHUB_OUTPUT"
           echo "Matrix: [$json]"
 
-  # Fail fast if either API token is missing or rejected, before building/publishing.
-  verify-tokens:
-    runs-on: ubuntu-latest
-    steps:
-      - name: verify CurseForge and Modrinth tokens
-        env:
-          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
-          CF_TOKEN: ${{ secrets.CF_TOKEN }}
-        run: |
-          fail=0
-          cf=$(curl -s -o /dev/null -w "%{http_code}" -H "X-Api-Token: $CF_TOKEN" https://minecraft.curseforge.com/api/game/versions)
-          if [ "$cf" != "200" ]; then echo "::error::CurseForge token check failed (HTTP $cf)"; fail=1; fi
-          mr=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: $MODRINTH_TOKEN" https://api.modrinth.com/v2/user)
-          if [ "$mr" != "200" ]; then echo "::error::Modrinth token check failed (HTTP $mr)"; fail=1; fi
-          exit $fail
+  # Same check as on the release PR, in case something changed since. Fails before
+  # anything is uploaded.
+  verify-publishing:
+    uses: ./.github/workflows/verify-publishing.yml
+    secrets:
+      MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+      CF_TOKEN: ${{ secrets.CF_TOKEN }}
 
   # Build every project first (no tokens). The publish job only starts if ALL
   # builds succeed, so a failed build never leaves partial releases behind.
-  # Intentionally not gated on verify-tokens: jars feed the GitHub release,
+  # Intentionally not gated on verify-publishing: jars feed the GitHub release,
   # which should still be created even if a publish token has expired.
   build:
     needs: [matrix]
@@ -136,7 +128,7 @@ jobs:
       use-built-jars: true
 
   publish:
-    needs: [matrix, build, verify-tokens, e2e]
+    needs: [matrix, build, verify-publishing, e2e]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

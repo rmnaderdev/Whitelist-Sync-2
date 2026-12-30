@@ -64,33 +64,9 @@ artifacts {
     archives shadowJar
 }
 
-def changeLogProvider = rootProject.providers.fileContents(
-        rootProject.layout.projectDirectory.file("CHANGELOG.md")
-).asText
+// Paper-family only — Spigot users take the bukkit jar.
+ext.gameLoaders = ["paper", "purpur"]
+// e2e/targets.sh and test-servers.gradle read this list.
+ext.gameVersions = ["1.21", "1.21.1", "1.21.4", "1.21.8", "1.21.11"]
 
-unifiedPublishing {
-    project {
-        changelog = changeLogProvider.present ? changeLogProvider.get() : "No changelog."
-        releaseType = "release"
-        // Paper-family only — Spigot users take the bukkit jar.
-        gameLoaders = ["paper", "purpur"]
-        gameVersions = ["1.21", "1.21.1", "1.21.4", "1.21.8", "1.21.11"]
-
-        mainPublication tasks.shadowJar
-
-        // No CurseForge block: Bukkit plugins live in a separate CF game section
-        // and would need their own project id.
-        var mrToken = System.getenv("MODRINTH_TOKEN")
-        System.println("Modrinth token: ${mrToken != null}")
-        if (mrToken != null && System.getenv("GITHUB_REF")?.startsWith("refs/tags/")) {
-            modrinth {
-                token = mrToken
-                id = "DcCsQ8S5"
-                displayName = "Whitelist Sync (Paper/Purpur)"
-                version = "${project.version}-paper-universal"
-            }
-        } else {
-            System.out.println("Modrinth publication skipped.")
-        }
-    }
-}
+configurePublishing(project, tasks.shadowJar)

@@ -38,6 +38,11 @@ Build, then fix compile errors by comparing with the nearest older module (`git 
 ```
 Fix until it passes. The jar appears in `target/WhitelistSync-<version>-<loader>-<mc>.jar`.
 
+Then check that Modrinth knows the new version (CI checks CurseForge too, which needs a token):
+```
+./gradlew verifyPublishing "-Pmc=bukkit,paper" -PwithoutTokens
+```
+
 ## 6. Finish
 - Add the version to the README "Supported ... Versions" list (newest first).
 - Don't edit `version.txt` (release-please manages it) or workflows (they read `versions.properties`).
