@@ -78,6 +78,48 @@ Tip: IntelliJ's Gradle run configurations accept `-Pmc=...` in "Run" arguments; 
 
 A project must be selected via `mc` before you can run tasks on it (`:fabric-1.21.8:build` with the default `latest` fails with "project not found").
 
+## Local test servers
+
+Runs the mod on real Minecraft servers in Docker, all syncing through one shared database, so you can join
+them with a normal client. Needs Docker running.
+
+```sh
+./gradlew serversUp                                              # one server per selected module (see mc above)
+./gradlew serversUp "-Pservers=fabric-1.21.8,forge-1.7.10,bukkit-1.8.8"   # exactly these servers
+./gradlew serversUp -Pdb=mysql                                   # sync through another database
+./gradlew serversDown                                            # stop, keeping worlds and databases
+./gradlew serversDown -Pwipe                                     # stop and delete them
+```
+
+`serversUp` builds the jars, waits until every server is healthy and prints their addresses
+(`localhost:25565` and up, only reachable from your PC). Run it again with the same options after
+a code change: only servers whose jar changed restart. Servers no longer in the list are stopped.
+
+| Option | Meaning |
+|--------|---------|
+| `-Pservers=...` | Same values as `mc`, plus the server version for a plugin (`paper-1.21.4`, `bukkit-1.8.8`; default is the newest it supports). Replaces `-Pmc`. |
+| `-Pdb=...` | `postgresql` (default), `mysql`, `sqlite` or `web`. |
+| `-Poffline` | Turn online mode off, to join with made-up names or `runClient`. |
+
+Each server uses about 1-2 GB of memory. The whitelist is on, so add yourself on one server first; the others
+sync within 5 seconds:
+
+```sh
+docker exec whitelistsync-fabric-1.21.8 rcon-cli whitelist add <name>
+docker logs -f whitelistsync-fabric-1.21.8
+```
+
+Changing `-Pdb` keeps each server's own lists but starts with that database's data. Use `/wl push whitelist` (or `ops`, ...) to fill it.
+
+For `-Pdb=web`, put the address and API key of the web service in `local.properties` (gitignored). A service
+running on your own PC works too, with `localhost` in the address. Use a test account: the servers change its
+real lists.
+
+```properties
+webApiHost=https://localhost:7000
+webApiKey=...
+```
+
 ## Supported versions list
 
 `versions.properties` is the single list of supported versions per loader (oldest -> newest; the last is "latest").

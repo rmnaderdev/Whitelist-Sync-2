@@ -19,9 +19,6 @@ import java.time.Duration;
  */
 class MinecraftServer extends GenericContainer<MinecraftServer> {
 
-    // Pinned so an image update can't change test results.
-    private static final String IMAGE_RELEASE = "2026.12.1";
-
     private static final String ENV_PREFIX = "e2e.env.";
 
     private static final Duration BOOT_TIMEOUT = Duration.ofMinutes(5);
@@ -32,7 +29,7 @@ class MinecraftServer extends GenericContainer<MinecraftServer> {
     enum CommandSource { CONSOLE, RCON }
 
     MinecraftServer(String modConfig) {
-        super("itzg/minecraft-server:" + IMAGE_RELEASE + "-java" + property("javaVersion"));
+        super(property("image"));
 
         withEnv("EULA", "TRUE");
         for (String key : System.getProperties().stringPropertyNames()) {

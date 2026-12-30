@@ -31,6 +31,8 @@ clean {
     delete "target"
 }
 
+apply from: "$rootDir/gradle/test-servers.gradle"
+
 // Scaffolds a new loader module by copying an existing one and registering it in versions.properties.
 //   ./gradlew addMinecraftVersion -PnewLoader=fabric -PnewMc=1.21.12 -PfromMc=1.21.11
 // Only minecraft_version* is rewritten; the remaining version-specific values and any API

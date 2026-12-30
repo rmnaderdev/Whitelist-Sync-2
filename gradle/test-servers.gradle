@@ -1,0 +1,203 @@
+// Local test servers: runs the selected modules on real Minecraft servers in Docker, all
+// syncing through one shared database.
+//
+//   ./gradlew serversUp                                        # one server per selected module
+//   ./gradlew serversUp -Pservers=fabric-1.21.8,bukkit-1.8.8   # exactly these servers
+//   ./gradlew serversDown                                      # stop them
+//
+// See "Local test servers" in CONTRIBUTING.md for all options. The Compose file is generated
+// because the server settings come from versions.properties and the modules' own files.
+
+import groovy.json.JsonOutput
+import java.util.zip.ZipFile
+
+apply from: "$rootDir/gradle/server-targets.gradle"
+
+def composeProject = 'whitelistsync-test'
+def composeFile = layout.buildDirectory.file('test-servers/compose.json').get().asFile
+
+// Options can be given with -P or, to keep them (and the web API key) out of the command
+// line, in the gitignored local.properties.
+def localProps = new Properties()
+def localFile = file('local.properties')
+if (localFile.exists()) {
+    localFile.withInputStream { localProps.load(it) }
+}
+def option = { String name -> providers.gradleProperty(name).getOrNull() ?: localProps.getProperty(name) }
+
+// Mod modules are their own target. The plugins run on the server versions given in
+// -Pservers, or else on the newest version they are published for.
+def selectedTargets = {
+    def requested = (providers.gradleProperty('servers').getOrNull() ?: '').split(',')*.trim()
+    subprojects*.name.findAll { it ==~ /(fabric|neoforge|forge)-.+|paper|bukkit/ }.collectMany { module ->
+        if (!(module in ['paper', 'bukkit'])) return [module]
+        def versions = requested.findAll { it.startsWith("${module}-") }.unique()
+        if (versions) return versions
+        def published = (file("gradle/${module}.gradle").text =~ /(?s)gameVersions = \[(.*?)]/)[0][1]
+        return ["${module}-${published.findAll(/\d+(?:\.\d+)+/).last()}".toString()]
+    }
+}
+
+// Changes when the contents of the jar do. Leaves out the manifest, because the NeoForge one
+// has the build time in it.
+def jarFingerprint = { File jar ->
+    new ZipFile(jar).withCloseable { zip ->
+        zip.entries().findAll { it.name != 'META-INF/MANIFEST.MF' }.collect { "${it.name}:${it.crc}" }.join('\n').digest('SHA-256')
+    }
+}
+
+// How each database mode runs: its Compose service, extra settings for the Minecraft
+// servers, and its section of the mod config.
+def databases = [
+        postgresql: {
+            [service: [
+                    image      : 'postgres:17-alpine',
+                    environment: [POSTGRES_DB: 'whitelistsync', POSTGRES_USER: 'whitelistsync', POSTGRES_PASSWORD: 'whitelistsync'],
+                    volumes    : ['postgresql:/var/lib/postgresql/data'],
+                    // Over TCP, because the temporary server used for the first setup only has a socket.
+                    healthcheck: [test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'whitelistsync'], interval: '2s', retries: 60],
+            ], volume: 'postgresql', config: '''
+                [postgresql]
+                postgresIp = "database"
+                postgresDbName = "whitelistsync"
+                postgresUsername = "whitelistsync"
+                postgresPassword = "whitelistsync"
+            ''']
+        },
+        mysql     : {
+            [service: [
+                    image      : 'mysql:8.4',
+                    environment: [MYSQL_ROOT_PASSWORD: 'whitelistsync'],
+                    volumes    : ['mysql:/var/lib/mysql'],
+                    healthcheck: [test: ['CMD', 'mysqladmin', 'ping', '-h', '127.0.0.1', '-pwhitelistsync'], interval: '2s', retries: 60],
+            ], volume: 'mysql', config: '''
+                [mySQL]
+                mysqlIp = "database"
+                mysqlDbName = "whitelistsync"
+                mysqlUsername = "root"
+                mysqlPassword = "whitelistsync"
+            ''']
+        },
+        sqlite    : {
+            // Only a shared volume. The container is there to hand it to the servers' user.
+            [service: [
+                    image      : 'alpine:3',
+                    init       : true,
+                    command    : ['sh', '-c', 'chown 1000:1000 /sqlite && exec sleep infinity'],
+                    volumes    : ['sqlite:/sqlite'],
+                    healthcheck: [test: ['CMD-SHELL', '[ "$$(stat -c %u /sqlite)" = 1000 ]'], interval: '1s', retries: 30],
+            ], volume: 'sqlite', server: [volumes: ['sqlite:/sqlite']], config: '''
+                [sqlite]
+                sqliteDatabasePath = "/sqlite/whitelistSync.db"
+            ''']
+        },
+        web       : {
+            def host = option('webApiHost')
+            if (!host || !option('webApiKey')) {
+                throw new GradleException('db=web needs webApiHost and webApiKey, set them in local.properties.')
+            }
+            // Inside a container "localhost" is the container itself. The replacement name points
+            // to this PC, and still starts with "https://localhost", which is what makes the mod
+            // accept a self-signed development certificate (see SslUtil).
+            host = host.replaceFirst(/^(https?:\/\/localhost)(?=[:\/]|$)/, '$1.test')
+            [server: [extra_hosts: ['localhost.test:host-gateway']], config: """
+                [web]
+                webApiHost = "${host}"
+                # Filled in by Compose from the environment, so the key is not written to build/.
+                webApiKey = "\${WEB_API_KEY}"
+                webSyncBannedPlayers = true
+                webSyncBannedIps = true
+            """]
+        },
+]
+
+tasks.register('serversUp', Exec) {
+    group = 'whitelistsync'
+    description = 'Build the mod and run it on local Minecraft servers in Docker (-Pservers, -Pdb, -Poffline).'
+
+    def mode = option('db') ?: 'postgresql'
+    def servers = selectedTargets().collectEntries { [it, serverTarget(it)] }
+    def ports = [servers.keySet() as List, 25565..<(25565 + servers.size())].transpose().collectEntries()
+    def offline = providers.gradleProperty('offline').isPresent()
+
+    dependsOn servers.values().collect { ":${it.module}:assemble" }.unique()
+
+    doFirst {
+        // Checked here so a wrong setting in local.properties can't break the IDE import.
+        if (!databases.containsKey(mode)) {
+            throw new GradleException("db='${mode}' is not valid, expected one of ${databases.keySet().join(', ')}.")
+        }
+        def database = databases[mode]()
+
+        def services = servers.collectEntries { name, server ->
+            def extra = database.server ?: [:]
+            def service = [
+                    image         : server.image,
+                    container_name: "whitelistsync-${name}",
+                    environment   : server.env + [
+                            EULA             : 'TRUE',
+                            MEMORY           : '1G',
+                            MOTD             : "Whitelist Sync: ${name} (${mode})",
+                            ONLINE_MODE      : offline ? 'FALSE' : 'TRUE',
+                            ENABLE_WHITELIST : 'TRUE',
+                            ENFORCE_WHITELIST: 'TRUE',
+                            // The mod rewrites its config, which must not stop a changed one from being copied.
+                            SYNC_SKIP_NEWER_IN_DESTINATION: 'FALSE',
+                    ],
+                    // Only reachable from this PC.
+                    ports         : ["127.0.0.1:${ports[name]}:25565"],
+                    volumes       : ["${name}:/data", "${server.jar.path}:${server.jarDir}/whitelistsync2.jar:ro"] + (extra.volumes ?: []),
+                    configs       : [[source: 'mod', target: "${server.configDir}/whitelistsync2-common.toml"]],
+                    // Compose only restarts servers whose definition changed, so make a new jar count as a change.
+                    labels        : ['whitelistsync.jar': jarFingerprint(server.jar)],
+                    // The first start downloads the server, which can take minutes.
+                    healthcheck   : [start_period: '10m'],
+            ]
+            if (extra.extra_hosts) service.extra_hosts = extra.extra_hosts
+            if (database.service) service.depends_on = [database: [condition: 'service_healthy']]
+            [name, service]
+        }
+        if (database.service) {
+            services.database = [container_name: 'whitelistsync-database'] + database.service
+        }
+
+        composeFile.parentFile.mkdirs()
+        composeFile.text = JsonOutput.prettyPrint(JsonOutput.toJson([
+                name    : composeProject,
+                services: services,
+                volumes : (servers.keySet() + [database.volume]).findAll().collectEntries { [it, [:]] },
+                configs : [mod: [content: """
+                    [general]
+                    databaseMode = "${mode.toUpperCase()}"
+                    syncTimer = 5
+                    syncOpList = true
+                    syncBannedPlayers = true
+                    syncBannedIps = true
+                    verboseLogging = true
+                """.stripIndent() + database.config.stripIndent()]],
+        ]))
+    }
+
+    environment 'WEB_API_KEY', option('webApiKey') ?: ''
+    commandLine 'docker', 'compose', '-f', composeFile.path, 'up', '--detach', '--remove-orphans', '--wait', '--wait-timeout', '900'
+
+    doLast {
+        def width = servers.keySet()*.length().max()
+        println "\nServers are up, syncing through ${mode} (${offline ? 'offline' : 'online'} mode):"
+        ports.each { name, port -> println "  ${name.padRight(width)}  localhost:${port}" }
+        def example = servers.keySet().first()
+        println "\nThe whitelist is on, so add yourself first. One server is enough, the others sync:"
+        println "  docker exec whitelistsync-${example} rcon-cli whitelist add <name>"
+        println "  docker exec whitelistsync-${example} rcon-cli op <name>"
+        println "Logs: docker logs -f whitelistsync-${example}"
+    }
+}
+
+tasks.register('serversDown', Exec) {
+    group = 'whitelistsync'
+    description = 'Stop the local Minecraft servers. Worlds and database are kept unless -Pwipe is given.'
+
+    // By project name, so it also works after a clean and covers every server ever started.
+    commandLine(['docker', 'compose', '-p', composeProject, 'down', '--remove-orphans']
+            + (providers.gradleProperty('wipe').isPresent() ? ['--volumes'] : []))
+}

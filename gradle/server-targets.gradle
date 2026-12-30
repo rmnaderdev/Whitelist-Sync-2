@@ -1,0 +1,68 @@
+// Describes the real server a built jar runs on in Docker. Shared by the end-to-end
+// tests (e2e/build.gradle) and the local test servers (gradle/test-servers.gradle).
+//
+// A target is <loader>-<server version>: fabric-1.21.8, neoforge-26.3, forge-1.7.10,
+// paper-1.21.8 or bukkit-1.8.8. For the plugins the version only picks the server, since
+// each has one jar for all versions.
+
+// Pinned so an image update can't change test results.
+def imageRelease = '2026.12.1'
+
+// Java version a Bukkit-family server of this Minecraft version runs on.
+def pluginServerJava = { String mcVersion ->
+    def parts = mcVersion.tokenize('.')*.toInteger()
+    if (parts[0] > 1) return 25
+    def minor = parts[1]
+    def patch = parts.size() > 2 ? parts[2] : 0
+    if (minor > 20 || (minor == 20 && patch >= 5)) return 21
+    return minor >= 17 ? 17 : 8
+}
+
+ext.serverTarget = { String target ->
+    def matcher = target =~ /^(fabric|neoforge|forge|paper|bukkit)-(\d+(?:\.\d+)+)$/
+    if (!matcher.matches()) {
+        throw new GradleException("'${target}' is not a valid server, expected <fabric|neoforge|forge|paper|bukkit>-<mcver>.")
+    }
+    def loader = matcher[0][1]
+    def mcVersion = matcher[0][2]
+    def isPlugin = loader in ['paper', 'bukkit']
+
+    // Environment for the itzg/minecraft-server image.
+    def serverEnv = [VERSION: mcVersion]
+    def javaVersion
+    if (isPlugin) {
+        serverEnv.TYPE = 'PAPER'
+        javaVersion = pluginServerJava(mcVersion)
+    } else {
+        def propsFile = rootProject.file("${loader}/${mcVersion}/gradle.properties")
+        if (!propsFile.exists()) {
+            throw new GradleException("Server '${target}' does not exist, see versions.properties.")
+        }
+        def props = new Properties()
+        propsFile.withInputStream { props.load(it) }
+        serverEnv.TYPE = loader.toUpperCase()
+        if (loader == 'fabric') {
+            serverEnv.FABRIC_LOADER_VERSION = props.loader_version
+            serverEnv.MODRINTH_PROJECTS = "fabric-api:${props.fabric_version}".toString()
+            // Same rule as gradle/fabric.gradle: mojmap modules are Java 25 bytecode.
+            javaVersion = props.fabric_gen == 'mojmap' ? 25 : 21
+        } else if (loader == 'forge') {
+            serverEnv.FORGE_VERSION = props.forge_version
+            javaVersion = 8
+        } else {
+            serverEnv.NEOFORGE_VERSION = props.neo_version
+            javaVersion = props.java_version
+        }
+    }
+
+    def jarSuffix = isPlugin ? "${loader}-universal" : target
+    return [
+            module   : isPlugin ? loader : target,
+            jar      : rootProject.file("target/WhitelistSync-${mod_version}-${jarSuffix}.jar"),
+            image    : "itzg/minecraft-server:${imageRelease}-java${javaVersion}".toString(),
+            env      : serverEnv,
+            // The image copies these directories into the server directory on startup.
+            jarDir   : isPlugin ? '/plugins' : '/mods',
+            configDir: isPlugin ? '/plugins/WhitelistSync2' : '/config',
+    ]
+}

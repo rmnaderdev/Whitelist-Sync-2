@@ -20,6 +20,8 @@ Whitelist Sync 2 is a Minecraft mod that synchronizes whitelists, ops, and bans 
 ./gradlew :WhitelistSyncCore:test                    # Core unit tests only
 ./gradlew :e2e:test -Pmc=fabric-1.21.8 -Pe2e=fabric-1.21.8  # Real-server tests (needs Docker)
 ./gradlew :e2e:test -Pmc=bukkit -Pe2e=bukkit-1.8.8   # Same, universal plugin on a 1.8.8 server
+./gradlew serversUp "-Pservers=fabric-1.21.8,bukkit-1.8.8"  # Local test servers to join by hand (needs Docker)
+./gradlew serversDown                                # Stop them (-Pwipe also deletes worlds and databases)
 ./gradlew clean                                      # Delete /target
 ./gradlew copyConfigToRun                            # Copy default config into run/config of selected mod modules (overwrites)
 ```
@@ -29,6 +31,8 @@ Whitelist Sync 2 is a Minecraft mod that synchronizes whitelists, ops, and bans 
 **Tests:** JUnit 5 tests in `WhitelistSyncCore/src/test` cover parts of the core (config, API client, SSL). Building a single module does not run the core tests.
 
 **End-to-end tests:** `e2e/` runs a built jar on a real server in Docker (Testcontainers + `itzg/minecraft-server`) against PostgreSQL: boot, vanilla commands from console and RCON, database changes pulled to the server, and `/wl`. `-Pe2e` takes `fabric-<mc>`, `neoforge-<mc>`, `forge-<mc>`, `paper-<mc>` or `bukkit-<mc>` (for the plugins the version only picks the server; both run on Paper). Needs Docker and network access; server logs land in `e2e/build/server-logs/`. If the module isn't selected with `-Pmc`, the jar already in `/target` is tested. Not covered, so verify in-game: commands typed by players, kicking online players, online-mode servers (tests run in offline mode to use made-up names), and MySQL, SQLite and Web modes.
+
+**Local test servers:** `serversUp` (`gradle/test-servers.gradle`) builds the jars and runs one server per selected module in Docker, all syncing through one database: `-Pdb=postgresql` (default), `mysql`, `sqlite` or `web` (needs `webApiHost`/`webApiKey` in `local.properties`). `-Pservers` takes the `-Pmc` values plus plugin server versions (`bukkit-1.8.8`) and replaces `-Pmc`; `-Poffline` allows made-up names. Use them for what e2e doesn't cover. The Compose file is generated into `build/test-servers/`. How a target maps to a jar, image and server settings lives in `gradle/server-targets.gradle`, shared with e2e. Details: `CONTRIBUTING.md`.
 
 **Toolchains:** the Fabric/NeoForge/Forge modules declare a Java toolchain per generation (1.20.1/1.21.x → Java 21, 26.x → Java 25; Forge 1.7.10 → Java 8), auto-provisioned via the foojay resolver. `WhitelistSyncCore`, `bukkit` and `paper` declare none and compile with the JDK running Gradle. Gradle itself runs on JDK 25 (Loom 1.18+ and the Forge plugin require it): `gradle/gradle-daemon-jvm.properties` makes it find or download one, so launching from JDK 21 works. Produced jars land in `/target/WhitelistSync-<version>-<loader>-<mcver>.jar` (plugins: `-bukkit-universal.jar`, `-paper-universal.jar`).
 

@@ -41,8 +41,9 @@ include ':e2e'
 
 // Only the selected loader/Minecraft modules are included, so IDE import and Gradle
 // configuration don't resolve/decompile every Minecraft version.
-// Selector (first match wins): -Pmc=... on the command line, `mc=...` in local.properties
-// (gitignored; use this for IntelliJ), otherwise "latest".
+// Selector (first match wins): -Pservers=... (local test servers, see gradle/test-servers.gradle)
+// or -Pmc=... on the command line, `mc=...` in local.properties (gitignored; use this for
+// IntelliJ), otherwise "latest".
 //   latest                     newest version of fabric and neoforge (default) + bukkit + paper
 //   all                        every version in versions.properties (what CI/release use) + bukkit + paper
 //   bukkit                     the universal Bukkit plugin module (Spigot/Paper/Purpur, 1.8+)
@@ -59,7 +60,11 @@ if (localFile.exists()) {
     localFile.withInputStream { localProps.load(it) }
 }
 
-def selector = (settings.providers.gradleProperty('mc').getOrNull() ?: localProps.getProperty('mc') ?: 'latest').trim()
+// Same values as mc, plus the server version a plugin runs on: paper-1.21.8 needs module paper.
+def servers = settings.providers.gradleProperty('servers').getOrNull()
+        ?.replaceAll(/\b(paper|bukkit)-[\d.]+/, '$1')
+
+def selector = (servers ?: settings.providers.gradleProperty('mc').getOrNull() ?: localProps.getProperty('mc') ?: 'latest').trim()
 def tokens = selector.split(',').collect { it.trim() }.findAll { !it.isEmpty() }
 
 def selectedModules = []
