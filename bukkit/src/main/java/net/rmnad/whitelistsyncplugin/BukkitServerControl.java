@@ -25,9 +25,8 @@ public class BukkitServerControl implements IServerControl {
         Bukkit.getScheduler().runTaskTimer(plugin, mainThread::applyPending, 1L, 1L);
     }
 
-    // The (uuid, name) resolution happens before queueing, on the core's
-    // background thread — resolving an uncached name can block on a Mojang
-    // lookup, which must never run on the server thread.
+    // Players are resolved before queueing, on the core's background thread, because
+    // that can block (see OfflinePlayerResolver).
     @Override
     public void addWhitelistPlayer(UUID uuid, String name) {
         OfflinePlayer player = OfflinePlayerResolver.resolve(uuid, name);
@@ -50,6 +49,16 @@ public class BukkitServerControl implements IServerControl {
     public void removeOpPlayer(UUID uuid, String name) {
         OfflinePlayer player = OfflinePlayerResolver.resolve(uuid, name);
         mainThread.apply("op:" + uuid, () -> player.setOp(false));
+    }
+
+    @Override
+    public void restoreOpPlayerName(UUID uuid, String name) {
+        OfflinePlayer player = OfflinePlayerResolver.resolve(uuid, name);
+        mainThread.apply("op:" + uuid, () -> {
+            // Bukkit ignores setOp(true) for a player who is already opped.
+            player.setOp(false);
+            player.setOp(true);
+        });
     }
 
     @Override

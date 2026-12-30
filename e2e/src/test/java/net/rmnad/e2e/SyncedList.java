@@ -58,15 +58,19 @@ enum SyncedList {
         }
     }
 
+    /** With the UUID an offline-mode server derives from the name. */
     void insert(Connection connection, String entry) throws SQLException {
+        insert(connection, entry, UUID.nameUUIDFromBytes(("OfflinePlayer:" + entry).getBytes(StandardCharsets.UTF_8)));
+    }
+
+    void insert(Connection connection, String entry, UUID uuid) throws SQLException {
         boolean isIp = this == BANNED_IPS;
         String sql = "INSERT INTO " + table + "(" + keyColumn() + ", " + activeColumn + (isIp ? "" : ", uuid")
                 + ") VALUES (?, true" + (isIp ? "" : ", ?") + ")";
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, entry);
             if (!isIp) {
-                // How an offline-mode server derives a player's UUID.
-                statement.setString(2, UUID.nameUUIDFromBytes(("OfflinePlayer:" + entry).getBytes(StandardCharsets.UTF_8)).toString());
+                statement.setString(2, uuid.toString());
             }
             statement.executeUpdate();
         }
@@ -74,6 +78,14 @@ enum SyncedList {
 
     void deactivate(Connection connection, String entry) throws SQLException {
         execute(connection, "UPDATE " + table + " SET " + activeColumn + " = false WHERE " + keyColumn() + " = ?", entry);
+    }
+
+    void rename(Connection connection, UUID uuid, String name) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("UPDATE " + table + " SET name = ? WHERE uuid = ?")) {
+            statement.setString(1, name);
+            statement.setString(2, uuid.toString());
+            statement.executeUpdate();
+        }
     }
 
     void delete(Connection connection, String entry) throws SQLException {

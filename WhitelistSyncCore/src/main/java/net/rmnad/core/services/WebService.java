@@ -232,6 +232,8 @@ public class WebService implements BaseService {
 
         JsonArray jsonArray = new JsonArray();
         for (WhitelistedPlayer player : whitelistedPlayers) {
+            if (!LocalPlayers.hasName(player.getName())) continue;
+
             JsonObject json = new JsonObject();
             json.addProperty("uuid", player.getUuid());
             json.addProperty("name", player.getName());
@@ -265,6 +267,8 @@ public class WebService implements BaseService {
 
         JsonArray jsonArray = new JsonArray();
         for (OppedPlayer player : oppedPlayers) {
+            if (!LocalPlayers.hasName(player.getName())) continue;
+
             JsonObject json = new JsonObject();
             json.addProperty("uuid", player.getUuid());
             json.addProperty("name", player.getName());
@@ -296,6 +300,8 @@ public class WebService implements BaseService {
 
         JsonArray jsonArray = new JsonArray();
         for (BannedPlayer player : bannedPlayers) {
+            if (!LocalPlayers.hasName(player.getName())) continue;
+
             JsonObject json = new JsonObject();
             json.addProperty("uuid", player.getUuid());
             json.addProperty("name", player.getName());
@@ -351,15 +357,7 @@ public class WebService implements BaseService {
         int records = 0;
         long startTime = System.currentTimeMillis();
 
-        ArrayList<WhitelistedPlayer> localWhitelistedPlayers
-                = WhitelistedPlayersFileReader.getWhitelistedPlayers();
-
-        Set<String> localUuids = new HashSet<>();
-        for (WhitelistedPlayer player : localWhitelistedPlayers) {
-            if (player.getUuid() != null) {
-                localUuids.add(player.getUuid());
-            }
-        }
+        LocalPlayers localPlayers = LocalPlayers.whitelisted(WhitelistedPlayersFileReader.getWhitelistedPlayers());
 
         WhitelistEntry[] entries = getWhitelistEntries();
 
@@ -369,7 +367,7 @@ public class WebService implements BaseService {
             boolean whitelisted = player.getWhitelisted();
 
             if (whitelisted) {
-                if (!localUuids.contains(uuid.toString())) {
+                if (!localPlayers.contains(uuid) || localPlayers.lacksName(uuid, name)) {
                     try {
                         this.serverControl.addWhitelistPlayer(uuid, name);
                         Log.debug(LogMessages.AddedUserToWhitelist(name));
@@ -379,7 +377,7 @@ public class WebService implements BaseService {
                     }
                 }
             } else {
-                if (localUuids.contains(uuid.toString())) {
+                if (localPlayers.contains(uuid)) {
                     this.serverControl.removeWhitelistPlayer(uuid, name);
                     Log.debug(LogMessages.RemovedUserToWhitelist(name));
                     records++;
@@ -403,15 +401,7 @@ public class WebService implements BaseService {
         int records = 0;
         long startTime = System.currentTimeMillis();
 
-        ArrayList<OppedPlayer> localOppedPlayers
-                = OppedPlayersFileReader.getOppedPlayers();
-
-        Set<String> localUuids = new HashSet<>();
-        for (OppedPlayer player : localOppedPlayers) {
-            if (player.getUuid() != null) {
-                localUuids.add(player.getUuid());
-            }
-        }
+        LocalPlayers localPlayers = LocalPlayers.opped(OppedPlayersFileReader.getOppedPlayers());
 
         OpEntry[] entries = getOpEntries();
 
@@ -421,7 +411,7 @@ public class WebService implements BaseService {
             boolean opped = player.getOpped();
 
             if (opped) {
-                if (!localUuids.contains(uuid.toString())) {
+                if (!localPlayers.contains(uuid)) {
                     try {
                         this.serverControl.addOpPlayer(uuid, name);
                         Log.debug(LogMessages.OppedUser(name));
@@ -429,9 +419,12 @@ public class WebService implements BaseService {
                     } catch (NullPointerException e) {
                         Log.error(e.getMessage(), e);
                     }
+                } else if (localPlayers.lacksName(uuid, name)) {
+                    this.serverControl.restoreOpPlayerName(uuid, name);
+                    records++;
                 }
             } else {
-                if (localUuids.contains(uuid.toString())) {
+                if (localPlayers.contains(uuid)) {
                     this.serverControl.removeOpPlayer(uuid, name);
                     Log.debug(LogMessages.DeopUser(name));
                     records++;

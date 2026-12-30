@@ -380,7 +380,7 @@ public class PostgreSqlService implements BaseService {
                 // Loop through local whitelist and insert into database.
                 for (WhitelistedPlayer player : whitelistedPlayers) {
 
-                    if (player.getUuid() != null && player.getName() != null) {
+                    if (player.getUuid() != null && LocalPlayers.hasName(player.getName())) {
                         stmt.setString(1, player.getUuid());
                         stmt.setString(2, player.getName());
                         stmt.executeUpdate();
@@ -424,7 +424,7 @@ public class PostgreSqlService implements BaseService {
                 // Loop through local whitelist and insert into database.
                 for (OppedPlayer player : oppedPlayers) {
 
-                    if (player.getUuid() != null && player.getName() != null) {
+                    if (player.getUuid() != null && LocalPlayers.hasName(player.getName())) {
                         stmt.setString(1, player.getUuid());
                         stmt.setString(2, player.getName());
                         stmt.executeUpdate();
@@ -463,7 +463,7 @@ public class PostgreSqlService implements BaseService {
             Connection conn = getConnection();
             try (PreparedStatement stmt = conn.prepareStatement(sql)) {
                 for (BannedPlayer player : bannedPlayers) {
-                    if (player.getUuid() != null && player.getName() != null) {
+                    if (player.getUuid() != null && LocalPlayers.hasName(player.getName())) {
                         stmt.setString(1, player.getUuid());
                         stmt.setString(2, player.getName());
                         stmt.setString(3, player.getReason());
@@ -527,15 +527,7 @@ public class PostgreSqlService implements BaseService {
         int records = 0;
         long startTime = System.currentTimeMillis();
 
-        ArrayList<WhitelistedPlayer> localWhitelistedPlayers
-                = WhitelistedPlayersFileReader.getWhitelistedPlayers();
-
-        Set<String> localUuids = new HashSet<>();
-        for (WhitelistedPlayer player : localWhitelistedPlayers) {
-            if (player.getUuid() != null) {
-                localUuids.add(player.getUuid());
-            }
-        }
+        LocalPlayers localPlayers = LocalPlayers.whitelisted(WhitelistedPlayersFileReader.getWhitelistedPlayers());
 
         String sql = "SELECT name, uuid, whitelisted FROM " + schema + ".whitelist";
 
@@ -550,7 +542,7 @@ public class PostgreSqlService implements BaseService {
                     boolean whitelisted = rs.getBoolean("whitelisted");
 
                     if (whitelisted) {
-                        if (!localUuids.contains(uuid.toString())) {
+                        if (!localPlayers.contains(uuid) || localPlayers.lacksName(uuid, name)) {
                             try {
                                 serverControl.addWhitelistPlayer(uuid, name);
                                 Log.debug(LogMessages.AddedUserToWhitelist(name));
@@ -560,7 +552,7 @@ public class PostgreSqlService implements BaseService {
                             }
                         }
                     } else {
-                        if (localUuids.contains(uuid.toString())) {
+                        if (localPlayers.contains(uuid)) {
                             serverControl.removeWhitelistPlayer(uuid, name);
                             Log.debug(LogMessages.RemovedUserToWhitelist(name));
                             records++;
@@ -591,15 +583,7 @@ public class PostgreSqlService implements BaseService {
         int records = 0;
         long startTime = System.currentTimeMillis();
 
-        ArrayList<OppedPlayer> localOppedPlayers
-                = OppedPlayersFileReader.getOppedPlayers();
-
-        Set<String> localUuids = new HashSet<>();
-        for (OppedPlayer player : localOppedPlayers) {
-            if (player.getUuid() != null) {
-                localUuids.add(player.getUuid());
-            }
-        }
+        LocalPlayers localPlayers = LocalPlayers.opped(OppedPlayersFileReader.getOppedPlayers());
 
         String sql = "SELECT uuid, name, isOp FROM " + schema + ".op";
 
@@ -614,7 +598,7 @@ public class PostgreSqlService implements BaseService {
                     boolean opped = rs.getBoolean("isOp");
 
                     if (opped) {
-                        if (!localUuids.contains(uuid.toString())) {
+                        if (!localPlayers.contains(uuid)) {
                             try {
                                 serverControl.addOpPlayer(uuid, name);
                                 Log.debug(LogMessages.OppedUser(name));
@@ -622,9 +606,12 @@ public class PostgreSqlService implements BaseService {
                             } catch (NullPointerException e) {
                                 Log.error(e.getMessage(), e);
                             }
+                        } else if (localPlayers.lacksName(uuid, name)) {
+                            serverControl.restoreOpPlayerName(uuid, name);
+                            records++;
                         }
                     } else {
-                        if (localUuids.contains(uuid.toString())) {
+                        if (localPlayers.contains(uuid)) {
                             serverControl.removeOpPlayer(uuid, name);
                             Log.debug(LogMessages.DeopUser(name));
                             records++;

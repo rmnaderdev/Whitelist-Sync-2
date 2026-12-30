@@ -395,7 +395,7 @@ public class SqLiteService implements BaseService {
             // Loop through local whitelist and insert into database.
             for (WhitelistedPlayer player : whitelistedPlayers) {
 
-                if (player.getUuid() != null && player.getName() != null) {
+                if (player.getUuid() != null && LocalPlayers.hasName(player.getName())) {
                     stmt.setString(1, player.getUuid());
                     stmt.setString(2, player.getName());
                     stmt.executeUpdate();
@@ -441,7 +441,7 @@ public class SqLiteService implements BaseService {
             // Loop through local opped players and insert into database.
             for (OppedPlayer player : oppedPlayers) {
 
-                if (player.getUuid() != null && player.getName() != null) {
+                if (player.getUuid() != null && LocalPlayers.hasName(player.getName())) {
                     stmt.setString(1, player.getUuid());
                     stmt.setString(2, player.getName());
                     stmt.executeUpdate();
@@ -481,7 +481,7 @@ public class SqLiteService implements BaseService {
             Connection conn = getConnection();
             stmt = conn.prepareStatement("INSERT OR REPLACE INTO bannedPlayers(uuid, name, reason, banned) VALUES (?, ?, ?, 1)");
             for (BannedPlayer player : bannedPlayers) {
-                if (player.getUuid() != null && player.getName() != null) {
+                if (player.getUuid() != null && LocalPlayers.hasName(player.getName())) {
                     stmt.setString(1, player.getUuid());
                     stmt.setString(2, player.getName());
                     stmt.setString(3, player.getReason());
@@ -550,14 +550,7 @@ public class SqLiteService implements BaseService {
         boolean success;
         long startTime = System.currentTimeMillis();
 
-        ArrayList<WhitelistedPlayer> localWhitelistedPlayers = WhitelistedPlayersFileReader.getWhitelistedPlayers();
-
-        Set<String> localUuids = new HashSet<>();
-        for (WhitelistedPlayer player : localWhitelistedPlayers) {
-            if (player.getUuid() != null) {
-                localUuids.add(player.getUuid());
-            }
-        }
+        LocalPlayers localPlayers = LocalPlayers.whitelisted(WhitelistedPlayersFileReader.getWhitelistedPlayers());
 
         PreparedStatement stmt = null;
         ResultSet rs = null;
@@ -574,7 +567,7 @@ public class SqLiteService implements BaseService {
                 int whitelisted = rs.getInt("whitelisted");
 
                 if (whitelisted == 1) {
-                    if (!localUuids.contains(uuid.toString())) {
+                    if (!localPlayers.contains(uuid) || localPlayers.lacksName(uuid, name)) {
                         try {
                             this.serverControl.addWhitelistPlayer(uuid, name);
                             Log.debug(LogMessages.AddedUserToWhitelist(name));
@@ -584,7 +577,7 @@ public class SqLiteService implements BaseService {
                         }
                     }
                 } else {
-                    if (localUuids.contains(uuid.toString())) {
+                    if (localPlayers.contains(uuid)) {
                         this.serverControl.removeWhitelistPlayer(uuid, name);
                         Log.debug(LogMessages.RemovedUserToWhitelist(name));
                         records++;
@@ -620,14 +613,7 @@ public class SqLiteService implements BaseService {
 
         long startTime = System.currentTimeMillis();
 
-        ArrayList<OppedPlayer> localOppedPlayers = OppedPlayersFileReader.getOppedPlayers();
-
-        Set<String> localUuids = new HashSet<>();
-        for (OppedPlayer player : localOppedPlayers) {
-            if (player.getUuid() != null) {
-                localUuids.add(player.getUuid());
-            }
-        }
+        LocalPlayers localPlayers = LocalPlayers.opped(OppedPlayersFileReader.getOppedPlayers());
 
         PreparedStatement stmt = null;
         ResultSet rs = null;
@@ -645,7 +631,7 @@ public class SqLiteService implements BaseService {
                 int opped = rs.getInt("isOp");
 
                 if (opped == 1) {
-                    if (!localUuids.contains(uuid.toString())) {
+                    if (!localPlayers.contains(uuid)) {
                         try {
                             this.serverControl.addOpPlayer(uuid, name);
                             Log.debug(LogMessages.OppedUser(name));
@@ -653,9 +639,12 @@ public class SqLiteService implements BaseService {
                         } catch (NullPointerException e) {
                             Log.error(e.getMessage(), e);
                         }
+                    } else if (localPlayers.lacksName(uuid, name)) {
+                        this.serverControl.restoreOpPlayerName(uuid, name);
+                        records++;
                     }
                 } else {
-                    if (localUuids.contains(uuid.toString())) {
+                    if (localPlayers.contains(uuid)) {
                         this.serverControl.removeOpPlayer(uuid, name);
                         Log.debug(LogMessages.DeopUser(name));
                         records++;

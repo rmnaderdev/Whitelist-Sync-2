@@ -8,6 +8,11 @@ public interface IServerControl {
     void addOpPlayer(UUID uuid, String name);
     void removeOpPlayer(UUID uuid, String name);
 
+    /** Sets the name of a player who is already opped, but saved without one. */
+    default void restoreOpPlayerName(UUID uuid, String name) {
+        addOpPlayer(uuid, name);
+    }
+
     void addBannedPlayer(UUID uuid, String name, String reason);
     void removeBannedPlayer(UUID uuid, String name);
 
