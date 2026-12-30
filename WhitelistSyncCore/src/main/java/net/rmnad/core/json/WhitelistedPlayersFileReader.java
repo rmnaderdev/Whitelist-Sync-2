@@ -30,7 +30,8 @@ public class WhitelistedPlayersFileReader {
             JsonObject record = element.getAsJsonObject();
 
             String uuid = record.get("uuid").getAsString();
-            String name = record.get("name").getAsString();
+            // Missing when an old Bukkit server saved a player whose name it did not know.
+            String name = record.has("name") ? record.get("name").getAsString() : null;
 
             // Create DTO
             WhitelistedPlayer whitelistedPlayer = new WhitelistedPlayer();

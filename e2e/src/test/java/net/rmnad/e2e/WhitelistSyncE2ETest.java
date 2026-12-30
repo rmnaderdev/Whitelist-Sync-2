@@ -17,6 +17,7 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -125,6 +126,30 @@ class WhitelistSyncE2ETest {
 
         list.deactivate(connection, entry);
         await(entry + " is removed from " + list.file, () -> !isInServerFile(list, entry));
+    }
+
+    /** The server can't find this UUID by the player's name, so the name has to come from the database. */
+    @ParameterizedTest
+    @EnumSource(names = {"WHITELIST", "OPS"})
+    void pulledPlayersKeepTheirDatabaseName(SyncedList list) throws Exception {
+        String entry = list.entry(5);
+
+        list.insert(connection, entry, UUID.randomUUID());
+
+        await(entry + " is added to " + list.file, () -> isInServerFile(list, entry));
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"WHITELIST", "OPS"})
+    void playersSavedWithoutNameGetItFromDatabase(SyncedList list) throws Exception {
+        String entry = list.entry(6);
+        UUID uuid = UUID.randomUUID();
+        list.insert(connection, "", uuid);
+        await(uuid + " is added to " + list.file, () -> isInServerFile(list, uuid.toString()));
+
+        list.rename(connection, uuid, entry);
+
+        await(entry + " is in " + list.file, () -> isInServerFile(list, entry));
     }
 
     @Test
