@@ -115,4 +115,4 @@ idea {
     }
 }
 
-configurePublishing(project, tasks.shadowJar)
+configurePublishing(project)

@@ -107,4 +107,4 @@ artifacts {
     archives shadowJar
 }
 
-configurePublishing(project, isMojmap ? tasks.shadowJar : tasks.remapJar)
+configurePublishing(project)
