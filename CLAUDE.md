@@ -44,7 +44,8 @@ WhitelistSyncCore/src/main/java/net/rmnad/core/
                    SqLiteService, WebService — all implement BaseService)
                    + threads (WhitelistPollingThread, WhitelistSocketThread)
   sync/          — SyncActions (vanilla-command intercepts → DB writes, incl.
-                   feature-flag checks) and SyncCommands (/wl implementation);
+                   feature-flag checks), SyncCommands (/wl implementation) and
+                   MainThreadChanges/MainThreadServerControl (see below);
                    platform files are thin adapters that call into these
   config/        — TOML config parsing (config/ by default, plugins/<name>/ on Bukkit)
   models/        — DTOs: WhitelistedPlayer, OppedPlayer, BannedPlayer, BannedIp, PlayerRef
@@ -59,6 +60,10 @@ WhitelistSyncCore/src/main/java/net/rmnad/core/
 Two strategies, selected by config:
 1. **WebService** → `WhitelistSocketThread` — real-time via SignalR WebSocket (cloud service)
 2. **MySqlService / PostgreSqlService / SqLiteService** → `WhitelistPollingThread` — periodic DB polling
+
+### Main thread
+
+Changes from the database must run on the server's main thread: neither the Bukkit API nor Minecraft's player lists are thread-safe, and the core calls `IServerControl` from its sync threads. The mod loaders wrap their `ServerControl` in the core's `MainThreadServerControl` (in `WhitelistSync2`), so `ServerControl` itself just makes the change. It runs them through the server's own task queue, not tick events: Minecraft 1.21.2+ stops ticking while nobody is online, and a newly whitelisted player could then never join. The Bukkit plugins use `MainThreadChanges` directly, because they look players up before queueing. Both spread large syncs over many ticks and never wait for the main thread: the caller can hold the sync service's lock, which a command on the main thread needs, so waiting deadlocks the server.
 
 ### Multi-version layout (IMPORTANT)
 
@@ -78,11 +83,11 @@ Each subproject `build.gradle` is only a `plugins {}` block + `apply from: "$roo
 - Fabric: `ServerControl`, `WhitelistSyncCommands`, `mixin/MinecraftCommandMixins`, `fabric.mod.json`, `whitelistsync2.mixins.json`
 - NeoForge: `ServerControl`, `WhitelistSyncCommands`, `CommandsListener`
 
-**Forge 1.7.10** — `forge/1.7.10/` holds all its sources, since it is the only Forge version. It builds with RetroFuturaGradle, declared in the module's own `build.gradle` because it needs Gradle on JDK 25. The released jar is `reobfJar`, not `shadowJar`. `ServerControl` queues every change for the next server tick and must never wait for it: the calling thread can hold the sync service's lock, which the server thread needs when it handles a command. Only active on dedicated servers.
+**Forge 1.7.10** — `forge/1.7.10/` holds all its sources, since it is the only Forge version. It builds with RetroFuturaGradle, declared in the module's own `build.gradle` because it needs Gradle on JDK 25. The released jar is `reobfJar`, not `shadowJar`. Only active on dedicated servers.
 
 **Bukkit-family plugins** — `bukkit/` and `paper/` are single modules (no versions): the Bukkit API is stable across MC releases, so plain `compileOnly` + shaded core produces one jar each — no per-version modules. `bukkit/` compiles against `spigot-api:1.8.8` + `--release 8` for Spigot/Paper/Purpur 1.7.10 through latest (no `api-version` in plugin.yml, pre-1.13 compat). `paper/` compiles against `paper-api:1.21.8` + `--release 21`, declares `api-version: '1.21'`, and uses Paper-exclusive APIs (`ProfileBanList` profile bans storing uuid+name, adventure kicks) for Paper/Purpur 1.21+.
 
-`common/bukkit/java/` holds the sources shared by both modules (plugin wiring `AbstractWhitelistSyncPlugin`, `CommandListener`, `WhitelistSyncCommand`, `BukkitLogger`, `OfflinePlayerResolver`, `MainThreadChanges`) — each module only provides its `IServerControl` impl, a thin plugin subclass, and `plugin.yml`. Both `*ServerControl`s apply every `IServerControl` change on the main thread through `MainThreadChanges` (Bukkit API is not thread-safe, unlike the loaders). It queues changes from the sync threads and never waits for the main thread: the caller can hold the service lock that a command on the main thread needs, so waiting deadlocks the server. Vanilla command interception uses `PlayerCommandPreprocessEvent`/`ServerCommandEvent`; `/wl` is a `plugin.yml` command. Both jars share plugin name `WhitelistSync2` (same `plugins/WhitelistSync2/` config folder, can't co-install). settings.gradle includes them for `mc=latest|all|<module>`; versions.properties carries `universal` markers for the CI matrix.
+`common/bukkit/java/` holds the sources shared by both modules (plugin wiring `AbstractWhitelistSyncPlugin`, `CommandListener`, `WhitelistSyncCommand`, `BukkitLogger`, `OfflinePlayerResolver`) — each module only provides its `IServerControl` impl, a thin plugin subclass, and `plugin.yml`. Both `*ServerControl`s apply every `IServerControl` change on the main thread through the core's `MainThreadChanges` (see "Main thread" above). Vanilla command interception uses `PlayerCommandPreprocessEvent`/`ServerCommandEvent`; `/wl` is a `plugin.yml` command. Both jars share plugin name `WhitelistSync2` (same `plugins/WhitelistSync2/` config folder, can't co-install). settings.gradle includes them for `mc=latest|all|<module>`; versions.properties carries `universal` markers for the CI matrix.
 
 ### Adding a new MC version
 

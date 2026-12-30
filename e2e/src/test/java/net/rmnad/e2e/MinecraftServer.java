@@ -45,6 +45,9 @@ class MinecraftServer extends GenericContainer<MinecraftServer> {
         withEnv("ONLINE_MODE", "FALSE");
         withEnv("MEMORY", "1G");
         withEnv("GENERATE_STRUCTURES", "FALSE");
+        // Minecraft 1.21.2+ stops ticking while nobody is online, after 60 seconds by default.
+        // Changes must still arrive then, or a newly whitelisted player could never join.
+        withEnv("PAUSE_WHEN_EMPTY_SECONDS", "1");
 
         // The image copies /mods, /plugins and /config into the server directory on startup.
         withCopyFileToContainer(MountableFile.forHostPath(builtJar()), property("jarDir") + "/whitelistsync2.jar");
