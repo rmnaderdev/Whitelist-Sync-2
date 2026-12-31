@@ -33,6 +33,8 @@ plugin instead.
 - ~~1.12.2~~
 
 ## Supported Fabric Versions
+Requires [Fabric API](https://modrinth.com/mod/fabric-api). On 1.20.1 the server must run on Java 21 or newer.
+
 - 26.4.1
 - 26.4
 - 26.3
@@ -121,7 +123,7 @@ The whitelist is always synced. Everything else is off by default and is turned 
 With a self-hosted database, the mod polls for changes and updates the local server lists accordingly. The interval is `syncTimer` in `[general]` (in seconds, 60 by default). Whitelist Sync Web updates in real time instead.
 
 ## Commands
-These require operator permission level 3 on Fabric/NeoForge, or the `whitelistsync2.admin` permission (given to ops by default) on Bukkit-family servers. Without a list name, `sync` and `push` cover every list enabled in the config.
+These require operator permission level 3 on Fabric/NeoForge/Forge, or the `whitelistsync2.admin` permission (given to ops by default) on Bukkit-family servers. Without a list name, `sync` and `push` cover every list enabled in the config.
 
 - /wl sync [whitelist|ops|banned-players|banned-ips] | Refreshes local synced data from database.
 - /wl push [whitelist|ops|banned-players|banned-ips] | Pushes local server data to the database. Use this if you want to update the database with the current server data.

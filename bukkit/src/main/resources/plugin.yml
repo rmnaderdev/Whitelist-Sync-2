@@ -1,4 +1,4 @@
-# No `api-version` key — it only exists since 1.13 and the plugin targets 1.8+.
+# No `api-version` key — it only exists since 1.13 and the plugin targets 1.7.10+.
 # (Omitting it flags the plugin "legacy" on 1.13+, which is fine: no 1.13+
 # material/block API is used.)
 name: WhitelistSync2

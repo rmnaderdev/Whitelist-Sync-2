@@ -27,7 +27,7 @@ This copies the module, rewrites `minecraft_version*`, and appends to `versions.
 - If the Java generation changes, check `gradle/fabric.gradle` / `gradle/neoforge.gradle` and the plugin versions in `settings.gradle` still apply. Keep each module's `build.gradle` as plugins + `apply from`.
 
 ## 4. Fix per-version sources
-Shared code lives in `common/fabric/` and `common/neoforge/` (edit once, never copy). The `bukkit/` and `paper/` modules need nothing per version — they are single universal modules sharing `common/bukkit/java/`. Only these differ per version:
+Shared code lives in `common/fabric/` and `common/neoforge/` (edit once, never copy). The `bukkit/` and `paper/` modules need no source changes per version — they are single universal modules sharing `common/bukkit/java/`. Only these differ per version:
 - Fabric: `ServerControl`, `WhitelistSyncCommands`, `mixin/MinecraftCommandMixins`, `whitelistsync2.mixins.json`, `fabric.mod.json`
 - NeoForge: `ServerControl`, `WhitelistSyncCommands`, `CommandsListener`
 Build, then fix compile errors by comparing with the nearest older module (`git diff --no-index <older>/src <new>/src`) and upstream API changes. If a shared-source change is required, ensure other versions still compile.
@@ -38,12 +38,19 @@ Build, then fix compile errors by comparing with the nearest older module (`git 
 ```
 Fix until it passes. The jar appears in `target/WhitelistSync-<version>-<loader>-<mc>.jar`.
 
+With Docker running, test the mod and the Bukkit plugin on a real server:
+```
+./gradlew :e2e:test "-Pmc=<loader>-<new>" "-Pe2e=<loader>-<new>"
+./gradlew :e2e:test "-Pmc=bukkit" "-Pe2e=bukkit-<new>"
+```
+If the plugin passes, add the version to `gameVersions` in `gradle/bukkit.gradle` (for 26.x only the newest patch is listed, e.g. 26.4.1 but not 26.4). CI tests and publishes the plugin for that list.
+
 Then check that Modrinth knows the new version (CI checks CurseForge too, which needs a token):
 ```
 ./gradlew verifyPublishing "-Pmc=bukkit,paper" -PwithoutTokens
 ```
 
 ## 6. Finish
-- Add the version to the README "Supported ... Versions" list (newest first).
+- Add the version to the README "Supported ... Versions" list (newest first), and update the Bukkit plugin's "verified end-to-end" range if you extended `gameVersions`.
 - Don't edit `version.txt` (release-please manages it) or workflows (they read `versions.properties`).
 - Summarize the versions chosen (with sources) and any unresolved API issues.
