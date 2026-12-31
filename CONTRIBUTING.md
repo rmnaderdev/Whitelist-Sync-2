@@ -45,7 +45,7 @@ Dependency and release automation configured by the maintainer (for example, rel
 ## Fast setup (IntelliJ IDEA)
 
 Only the modules you select are loaded, so import doesn't decompile every Minecraft version.
-By default **only the latest** Fabric and NeoForge modules are included.
+By default **only the latest** Fabric and NeoForge modules and the two plugins are included.
 
 1. Open the repo root as a Gradle project (launching Gradle from JDK 21 is fine: it runs itself on JDK 25, and the Java 8/21/25 toolchains are auto-provisioned).
 2. To work on another version, create `local.properties` (gitignored) in the repo root:
@@ -58,10 +58,11 @@ By default **only the latest** Fabric and NeoForge modules are included.
 
 | Value | Modules loaded |
 |-------|----------------|
-| `latest` (default) | newest version of Fabric and NeoForge |
+| `latest` (default) | newest version of Fabric and NeoForge, plus `bukkit` and `paper` |
 | `1.21.8` or `1.21.8,26.2` | those versions, for every loader that has them |
 | `fabric-1.21.8,neoforge-26.2` | exact modules |
 | `forge-1.7.10` | the Forge module |
+| `bukkit`, `paper` | the universal Bukkit plugin, the Paper/Purpur plugin |
 | `all` | everything in `versions.properties` (slow; only needed to build everything) |
 
 Tip: IntelliJ's Gradle run configurations accept `-Pmc=...` in "Run" arguments; PowerShell users must quote args containing commas/dots, e.g. `"-Pmc=1.21.8,26.2"`.
@@ -70,7 +71,7 @@ Tip: IntelliJ's Gradle run configurations accept `-Pmc=...` in "Run" arguments; 
 
 ```sh
 ./gradlew :fabric-1.21.8:build -Pmc=fabric-1.21.8
-./gradlew :neoforge-26.2:runServer          # with mc=latest
+./gradlew :neoforge-26.2:runServer -Pmc=neoforge-26.2
 ./gradlew :WhitelistSyncCore:test
 ./gradlew :e2e:test -Pmc=fabric-1.21.8 -Pe2e=fabric-1.21.8   # real server, needs Docker
 ./gradlew copyConfigToRun
@@ -128,10 +129,11 @@ CI and release workflows build/publish one module per entry using `-Pmc=<loader>
 ## Adding a new Minecraft version
 
 ```sh
-./gradlew addMinecraftVersion -PnewLoader=fabric -PnewMc=1.21.12 -PfromMc=1.21.11
+./gradlew addMinecraftVersion -PnewLoader=fabric -PnewMc=<new> -PfromMc=<closest existing>
 ```
 
 This copies the closest module, updates `minecraft_version*` and registers it in `versions.properties`.
 You then still need to update loader/mappings/API versions in `gradle.properties`, fix per-version sources
-for API changes, and update the README. In Copilot CLI/Chat, the `add-minecraft-version` skill
+for API changes, add the version to `gameVersions` in `gradle/bukkit.gradle` once the Bukkit plugin is tested
+on it, and update the README. In Copilot CLI/Chat, the `add-minecraft-version` skill
 (`.github/skills/add-minecraft-version/SKILL.md`) automates this using the upstream Fabric/NeoForge templates.

@@ -41,11 +41,15 @@ tasks.withType(JavaCompile).configureEach {
 sourceSets.main.java.srcDir "$rootDir/common/bukkit/java"
 
 processResources {
+    def props = [
+            version        : project.version,
+            mod_description: project.mod_description,
+            mod_authors    : project.mod_authors
+    ]
+    // Gradle doesn't see values used by expand, so without this a change to one is missed.
+    inputs.properties(props)
     filesMatching(['plugin.yml']) {
-        expand 'version': project.version,
-               'mod_name': project.mod_name,
-               'mod_description': project.mod_description,
-               'mod_authors': project.mod_authors
+        expand props
     }
 }
 

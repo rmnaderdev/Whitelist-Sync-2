@@ -51,8 +51,12 @@ dependencies {
 }
 
 processResources {
+    def props = ['mod_id', 'mod_version', 'mod_name', 'mod_description', 'mod_authors', 'mod_page', 'mod_license',
+                 'minecraft_version', 'loader_version'].collectEntries { [it, project.property(it)] }
+    // Gradle doesn't see values used by expand, so without this a change to one is missed.
+    inputs.properties(props)
     filesMatching(['fabric.mod.json']) {
-        expand project.properties
+        expand props
     }
 }
 

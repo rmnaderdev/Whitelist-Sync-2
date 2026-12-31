@@ -65,7 +65,7 @@ public class BukkitServerControl implements IServerControl {
     public void addBannedPlayer(UUID uuid, String name, String reason) {
         mainThread.apply("ban:" + uuid, () -> {
             // Legacy name bans are the only player-ban API present on every
-            // version this universal jar targets (1.8+). Deprecated on modern
+            // version this universal jar targets (1.7.10+). Deprecated on modern
             // servers but still functional — the paper module uses the modern
             // profile ban API instead. Uses the synced name directly, so the
             // ban entry never suffers the null-name problem of uuid-only

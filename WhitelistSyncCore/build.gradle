@@ -3,7 +3,7 @@ description = "WhitelistSyncCore"
 group = mod_group_id + ".core"
 
 // The bukkit module shades this jar into a plugin that must also load on
-// legacy servers (MC 1.8+ running on Java 8 JVMs), so the core is the
+// legacy servers (MC 1.7.10+ running on Java 8 JVMs), so the core is the
 // lowest-common-denominator artifact: source and all shaded dependencies must
 // stay Java 8 compatible. `--release 8` (not just source/target) is what
 // actually rejects newer JDK APIs at compile time.

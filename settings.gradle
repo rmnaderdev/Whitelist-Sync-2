@@ -46,7 +46,7 @@ include ':e2e'
 // IntelliJ), otherwise "latest".
 //   latest                     newest version of fabric and neoforge (default) + bukkit + paper
 //   all                        every version in versions.properties (what CI/release use) + bukkit + paper
-//   bukkit                     the universal Bukkit plugin module (Spigot/Paper/Purpur, 1.8+)
+//   bukkit                     the universal Bukkit plugin module (Spigot/Paper/Purpur, 1.7.10+)
 //   paper                      the Paper/Purpur plugin module (modern paper-api, 1.21+)
 //   1.21.8,26.2                these versions, for every loader that has them
 //   fabric-1.21.8,neoforge-26.2  exact modules
@@ -84,7 +84,7 @@ def selectedModules = []
 // The Bukkit-family plugins are single modules, not per-version: the Bukkit
 // API stays stable across MC versions and the modules are cheap plain-Java
 // compiles — no Minecraft decompile. `bukkit` is the universal jar
-// (Spigot/Paper/Purpur, MC 1.8+); `paper` adds Paper-exclusive APIs
+// (Spigot/Paper/Purpur, MC 1.7.10+); `paper` adds Paper-exclusive APIs
 // (Paper/Purpur, MC 1.21+). Both are included with 'latest'/'all' plus their
 // own token so CI builds them alongside everything else.
 ['bukkit', 'paper'].each { pluginModule ->

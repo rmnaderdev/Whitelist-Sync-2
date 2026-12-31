@@ -72,8 +72,13 @@ dependencies {
 }
 
 processResources {
+    def props = ['mod_id', 'mod_version', 'mod_name', 'mod_description', 'mod_authors', 'mod_page', 'mod_license',
+                 'issue_tracker', 'logo_file', 'minecraft_version_range', 'neo_version_range',
+                 'loader_version_range'].collectEntries { [it, project.property(it)] }
+    // Gradle doesn't see values used by expand, so without this a change to one is missed.
+    inputs.properties(props)
     filesMatching(['pack.mcmeta', 'neoforge.mods.toml', 'META-INF/neoforge.mods.toml', 'mixins.json', '*.mixins.json']) {
-        expand project.properties
+        expand props
     }
 }
 

@@ -3,8 +3,8 @@
 // share the Bukkit plugin API, which (unlike Mojang internals) stays stable
 // across MC versions, so no per-version modules are needed.
 //
-// Compat strategy for legacy coverage (down to MC 1.8 / Java 8):
-//   * compileOnly against the OLDEST supported API (spigot-api 1.8.8) so no
+// Compat strategy for legacy coverage (down to MC 1.7.10 / Java 8):
+//   * compileOnly against a very old API (spigot-api 1.8.8) so no
 //     reference to a newer method/class can sneak in
 //   * --release 8 bytecode for plugin + embedded core (release, not
 //     source/target, so newer JDK APIs fail at compile time)
@@ -48,11 +48,15 @@ tasks.withType(JavaCompile).configureEach {
 sourceSets.main.java.srcDir "$rootDir/common/bukkit/java"
 
 processResources {
+    def props = [
+            version        : project.version,
+            mod_description: project.mod_description,
+            mod_authors    : project.mod_authors
+    ]
+    // Gradle doesn't see values used by expand, so without this a change to one is missed.
+    inputs.properties(props)
     filesMatching(['plugin.yml']) {
-        expand 'version': project.version,
-               'mod_name': project.mod_name,
-               'mod_description': project.mod_description,
-               'mod_authors': project.mod_authors
+        expand props
     }
 }
 
