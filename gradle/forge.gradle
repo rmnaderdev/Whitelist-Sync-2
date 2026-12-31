@@ -67,4 +67,4 @@ tasks.named('reobfJar') {
     destinationDirectory = file "$rootDir/target"
 }
 
-configurePublishing(project, tasks.reobfJar)
+configurePublishing(project)

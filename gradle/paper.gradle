@@ -69,4 +69,4 @@ ext.gameLoaders = ["paper", "purpur"]
 // e2e/targets.sh and test-servers.gradle read this list.
 ext.gameVersions = ["1.21", "1.21.1", "1.21.4", "1.21.8", "1.21.11"]
 
-configurePublishing(project, tasks.shadowJar)
+configurePublishing(project)

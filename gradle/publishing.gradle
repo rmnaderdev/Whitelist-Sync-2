@@ -1,9 +1,10 @@
 // Publishing to Modrinth and CurseForge, for every module. Applied by the root build.gradle.
 //
-//   configurePublishing(project, jarTask)  called by gradle/<loader>.gradle, sets up `publishUnified`
-//   ./gradlew verifyPublishing             checks the same settings against both sites, uploads nothing
+//   configurePublishing(project)  called by gradle/<loader>.gradle, sets up `publishUnified`
+//   ./gradlew verifyPublishing    before a release: checks the settings against both sites, uploads nothing
+//   ./gradlew confirmPublished    after a release: checks that every jar is on Modrinth
 //
-// Both use publishingSettings, so what is checked is what gets uploaded.
+// All use publishingSettings, so what is checked is what gets uploaded.
 import groovy.json.JsonSlurper
 
 import java.net.http.HttpClient
@@ -15,12 +16,59 @@ def modrinthId = 'DcCsQ8S5'
 def curseforgeId = '274793'
 def pluginModules = ['bukkit', 'paper']
 def loaderNames = [fabric: 'Fabric', neoforge: 'NeoForge', forge: 'Forge']
+def modrinthApi = 'https://api.modrinth.com/v2'
+
+// Parsed JSON of a URL. Tries again when the site is down or busy, then throws an IOException.
+def fetchJson = { String url, Map headers = [:] ->
+    def client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(20)).build()
+    def request = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(30))
+            .header('User-Agent', 'gradle-publishing-check')
+    headers.each { name, value -> request.header(name, value) }
+    def failure = null
+    for (int attempt = 1; attempt <= 4; attempt++) {
+        if (attempt > 1) sleep(2000L * (attempt - 1))
+        try {
+            def response = client.send(request.build(), HttpResponse.BodyHandlers.ofString())
+            if (response.statusCode() == 200) return new JsonSlurper().parseText(response.body())
+            failure = "HTTP ${response.statusCode()}"
+            // Anything else won't change by asking again.
+            if (response.statusCode() != 429 && response.statusCode() < 500) break
+        } catch (IOException e) {
+            failure = e.toString()
+        }
+    }
+    throw new IOException(failure.toString())
+}
+
+// File names of everything published on Modrinth so far.
+def jarsOnModrinth = {
+    fetchJson("${modrinthApi}/project/${modrinthId}/version").collectMany { it.files*.filename } as Set
+}
+
+// Every mod module in versions.properties, selected with -Pmc or not.
+def modModules = {
+    def versions = new Properties()
+    file('versions.properties').withInputStream { versions.load(it) }
+    loaderNames.keySet().collectMany { loader ->
+        versions.getProperty(loader).split(',').collect { "${loader}-${it.trim()}".toString() }
+    }
+}
+
+// publishingSettings of every module, by module name.
+def allSettings = {
+    def missingPlugins = pluginModules.findAll { findProject(":${it}") == null }
+    if (missingPlugins) {
+        throw new GradleException("This also needs the modules ${missingPlugins.join(', ')}. Run it with -Pmc=bukkit,paper.")
+    }
+    (modModules() + pluginModules).collectEntries { [it, publishingSettings(it)] }
+}
 
 // What a module ("fabric-1.21.8", "bukkit") is published as. curseforge is null when it isn't published there.
 ext.publishingSettings = { String module ->
     if (module in pluginModules) {
         // Bukkit plugins live in a separate CurseForge game section and would need their own project id.
         return [
+                jar         : "WhitelistSync-${mod_version}-${module}-universal.jar".toString(),
                 gameVersions: project(":${module}").gameVersions,
                 gameLoaders : project(":${module}").gameLoaders,
                 modrinth    : [name   : module == 'bukkit' ? 'Whitelist Sync (Bukkit/Spigot/Paper/Purpur)' : 'Whitelist Sync (Paper/Purpur)',
@@ -30,6 +78,7 @@ ext.publishingSettings = { String module ->
     }
     def (loader, mcVersion) = module.split('-', 2)
     return [
+            jar         : "WhitelistSync-${mod_version}-${module}.jar".toString(),
             gameVersions: [mcVersion],
             gameLoaders : [loader],
             modrinth    : [name   : "Whitelist Sync (${loaderNames[loader]} ${mcVersion})".toString(),
@@ -40,8 +89,10 @@ ext.publishingSettings = { String module ->
     ]
 }
 
-ext.configurePublishing = { Project module, Task jarTask ->
+// Uploads the jar already in /target instead of building it, so the released jar is the tested one.
+ext.configurePublishing = { Project module ->
     def settings = publishingSettings(module.name)
+    def jarFile = rootProject.file("target/${settings.jar}")
     def changelogFile = rootProject.file('CHANGELOG.md')
     def isTag = System.getenv('GITHUB_REF')?.startsWith('refs/tags/')
     def cfToken = System.getenv('CF_TOKEN')
@@ -53,7 +104,7 @@ ext.configurePublishing = { Project module, Task jarTask ->
             releaseType = 'release'
             gameVersions = settings.gameVersions
             gameLoaders = settings.gameLoaders
-            mainPublication jarTask
+            mainPublication module.layout.file(module.provider { jarFile })
 
             if (settings.gameLoaders == ['fabric']) {
                 relations {
@@ -71,8 +122,6 @@ ext.configurePublishing = { Project module, Task jarTask ->
                     gameVersions = settings.curseforge.gameVersions
                     displayName = settings.curseforge.name
                 }
-            } else {
-                println "${module.name}: CurseForge publication skipped."
             }
 
             if (mrToken && isTag) {
@@ -82,10 +131,36 @@ ext.configurePublishing = { Project module, Task jarTask ->
                     displayName = settings.modrinth.name
                     version = settings.modrinth.version
                 }
-            } else {
-                println "${module.name}: Modrinth publication skipped."
             }
         }
+    }
+
+    // Without a tag or token the uploads above don't exist and publishUnified would succeed
+    // without doing anything.
+    def checkReadyToPublish = module.tasks.register('checkReadyToPublish') {
+        doLast {
+            def missing = []
+            if (!isTag) missing << 'a tag to publish (GITHUB_REF)'
+            if (!mrToken) missing << 'MODRINTH_TOKEN'
+            if (settings.curseforge != null && !cfToken) missing << 'CF_TOKEN'
+            if (!jarFile.exists()) missing << "the built jar ${jarFile}"
+            if (missing) throw new GradleException("Can't publish ${module.name} without ${missing.join(', ')}.")
+        }
+    }
+    module.tasks.named('publishUnified') { dependsOn checkReadyToPublish }
+
+    // Makes a retry safe. CurseForge can't tell us what it already has, so it goes last: when
+    // its upload fails, the retry skips Modrinth and only uploads to CurseForge.
+    module.tasks.matching { it.name == "modrinth${modrinthId}".toString() }.configureEach {
+        dependsOn checkReadyToPublish
+        onlyIf("${settings.jar} is not on Modrinth yet") { !(settings.jar in jarsOnModrinth()) }
+    }
+    // The CurseForge plugin makes its upload depend on `assemble`, which would replace the
+    // tested jar. It adds that after this script, so take it out once every project is configured.
+    module.gradle.projectsEvaluated {
+        def upload = module.tasks.findByName("curseforge${curseforgeId}")
+        upload?.setDependsOn([checkReadyToPublish])
+        upload?.mustRunAfter("modrinth${modrinthId}")
     }
 }
 
@@ -99,27 +174,14 @@ tasks.register('verifyPublishing') {
     doLast {
         def problems = []
 
-        def client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(20)).build()
         // Returns the parsed JSON, or null after adding a problem.
         def getJson = { String what, String url, Map headers = [:] ->
-            def request = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(30))
-                    .header('User-Agent', 'gradle-publishing-check')
-            headers.each { name, value -> request.header(name, value) }
-            def failure = null
-            for (int attempt = 1; attempt <= 4; attempt++) {
-                if (attempt > 1) sleep(2000L * (attempt - 1))
-                try {
-                    def response = client.send(request.build(), HttpResponse.BodyHandlers.ofString())
-                    if (response.statusCode() == 200) return new JsonSlurper().parseText(response.body())
-                    failure = "HTTP ${response.statusCode()}"
-                    // Anything else won't change by asking again.
-                    if (response.statusCode() != 429 && response.statusCode() < 500) break
-                } catch (IOException e) {
-                    failure = e.toString()
-                }
+            try {
+                return fetchJson(url, headers)
+            } catch (IOException e) {
+                problems << "${what} failed (${e.message})."
+                return null
             }
-            problems << "${what} failed (${failure})."
-            return null
         }
 
         // Tokens
@@ -136,12 +198,8 @@ tasks.register('verifyPublishing') {
         }
 
         // Modules
-        def versions = new Properties()
-        file('versions.properties').withInputStream { versions.load(it) }
-        def modModules = loaderNames.keySet().collectMany { loader ->
-            versions.getProperty(loader).split(',').collect { "${loader}-${it.trim()}".toString() }
-        }
-        modModules.each { module ->
+        def settings = allSettings()
+        modModules().each { module ->
             def (loader, mcVersion) = module.split('-', 2)
             def props = new Properties()
             file("${loader}/${mcVersion}/gradle.properties").withInputStream { props.load(it) }
@@ -149,11 +207,6 @@ tasks.register('verifyPublishing') {
                 problems << "${module} is built for Minecraft ${props.minecraft_version} (minecraft_version in ${loader}/${mcVersion}/gradle.properties)."
             }
         }
-        def missingPlugins = pluginModules.findAll { findProject(":${it}") == null }
-        if (missingPlugins) {
-            throw new GradleException("verifyPublishing also needs the modules ${missingPlugins.join(', ')}. Run it with -Pmc=bukkit,paper.")
-        }
-        def settings = (modModules + pluginModules).collectEntries { [it, publishingSettings(it)] }
 
         // Version and changelog, all written by release-please
         def manifestVersion = new JsonSlurper().parse(file('.release-please-manifest.json'))['.']
@@ -174,7 +227,6 @@ tasks.register('verifyPublishing') {
         }
 
         // Modrinth
-        def modrinthApi = 'https://api.modrinth.com/v2'
         def mrVersions = getJson('Loading Modrinth game versions', "${modrinthApi}/tag/game_version")
         if (mrVersions != null) checkNames('Modrinth', 'game version', mrVersions*.version) { it.gameVersions }
         def mrLoaders = getJson('Loading Modrinth loaders', "${modrinthApi}/tag/loader")
@@ -215,5 +267,20 @@ tasks.register('verifyPublishing') {
             throw new GradleException("Publishing ${mod_version} would fail:\n" + problems.collect { "  - ${it}" }.join('\n'))
         }
         println "Publishing settings of ${settings.size()} modules are valid for ${mod_version}."
+    }
+}
+
+// The last step of publish.yml. CurseForge has no API for this; its upload task fails when an upload does.
+tasks.register('confirmPublished') {
+    group = 'whitelistsync'
+    description = 'Check that the jar of every module is on Modrinth for the version in version.txt.'
+    doLast {
+        def settings = allSettings()
+        def published = jarsOnModrinth()
+        def missing = settings.values()*.jar.findAll { !(it in published) }
+        if (missing) {
+            throw new GradleException("Not on Modrinth:\n" + missing.collect { "  - ${it}" }.join('\n'))
+        }
+        println "All ${settings.size()} jars of ${mod_version} are on Modrinth."
     }
 }

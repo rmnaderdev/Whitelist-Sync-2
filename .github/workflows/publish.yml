@@ -3,7 +3,13 @@ on:
   push:
     tags:
       - 'v*'
+  # On a tag this retries its release. On a branch it only builds and tests.
   workflow_dispatch:
+
+# Two runs for the same tag could both upload the same file.
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   # Same dynamic matrix as build.yml — publish one subproject per job to keep
@@ -92,6 +98,9 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/')
     permissions:
       contents: write
+    env:
+      # There is no checkout here for gh to read the repository from.
+      GH_REPO: ${{ github.repository }}
     steps:
       - name: download all jars
         uses: actions/download-artifact@v4
@@ -119,6 +128,17 @@ jobs:
               || gh release upload "${GITHUB_REF_NAME}" release-jars/WhitelistSync-*.jar --clobber
           fi
 
+      # Deleting or moving a tag turns its release into a draft that nobody else can see.
+      - name: make sure the release is public and complete
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release edit "${GITHUB_REF_NAME}" --draft=false
+          (cd release-jars && ls WhitelistSync-*.jar) | sort > expected.txt
+          gh release view "${GITHUB_REF_NAME}" --json assets --jq '.assets[].name' | sort > attached.txt
+          missing=$(comm -23 expected.txt attached.txt)
+          if [ -n "$missing" ]; then echo "::error::Missing on the GitHub release:" $missing; exit 1; fi
+
   # Run the jars built above on real servers. Only gates the publish job: like an
   # expired token, a failure here must not block the GitHub release.
   e2e:
@@ -127,16 +147,28 @@ jobs:
     with:
       use-built-jars: true
 
+  # To continue after a failure, use "Re-run failed jobs": it skips what is already uploaded.
   publish:
     needs: [matrix, build, verify-publishing, e2e]
     runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
     strategy:
-      fail-fast: false
+      # The next module would most likely fail the same way.
+      fail-fast: true
       # Publish sequentially to avoid tripping CurseForge/Modrinth rate limits.
       max-parallel: 1
       matrix:
         project: ${{ fromJson(needs.matrix.outputs.projects) }}
     steps:
+      # Set below once a module is on both sites, so "Re-run all jobs" doesn't upload it again.
+      - name: look up whether ${{ matrix.project }} is already published
+        id: published
+        uses: actions/cache/restore@v4
+        with:
+          path: .published
+          key: published-${{ github.ref_name }}-${{ matrix.project }}
+          lookup-only: true
+
       - name: checkout repository
         uses: actions/checkout@v4
 
@@ -161,10 +193,58 @@ jobs:
       - name: make gradle wrapper executable
         run: chmod +x ./gradlew
 
+      # The exact jar the e2e job tested. publishUnified doesn't build anything.
+      - name: download built jar
+        uses: actions/download-artifact@v4
+        with:
+          name: WhitelistSync-${{ matrix.project }}
+          path: target
+
       - name: publish ${{ matrix.project }} to Modrinth and CurseForge
+        if: steps.published.outputs.cache-hit != 'true'
         env:
           MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
           CF_TOKEN: ${{ secrets.CF_TOKEN }}
         run: >-
           ./gradlew :${{ matrix.project }}:publishUnified -Pmc=${{ matrix.project }} --info --stacktrace
           -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64,JAVA_HOME_25_X64,JAVA_HOME_21_ARM64,JAVA_HOME_25_ARM64
+
+      - name: remember that ${{ matrix.project }} is published
+        if: steps.published.outputs.cache-hit != 'true'
+        run: touch .published
+
+      - uses: actions/cache/save@v4
+        if: steps.published.outputs.cache-hit != 'true'
+        with:
+          path: .published
+          key: published-${{ github.ref_name }}-${{ matrix.project }}
+
+  confirm:
+    needs: [publish]
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v4
+
+      - name: validate gradle wrapper
+        uses: gradle/actions/wrapper-validation@v4
+
+      # Gradle itself runs on 25 (gradle/gradle-daemon-jvm.properties).
+      - name: set up Java 21 + 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+
+      - name: set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+
+      - name: make gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: confirm every jar is on Modrinth
+        run: ./gradlew confirmPublished -Pmc=bukkit,paper
