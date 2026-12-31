@@ -34,8 +34,9 @@ jobs:
       - name: generate target matrix
         id: gen
         env:
-          # Pull requests get a quick subset; nightly and release runs test everything.
-          MODE: ${{ inputs.targets || (github.event_name == 'pull_request' && 'latest') || 'all' }}
+          # Pull requests get a quick subset; nightly runs, releases and the release PR
+          # test everything, so a broken version is found before the release is tagged.
+          MODE: ${{ inputs.targets || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') && 'latest') || 'all' }}
         run: |
           targets=$(bash e2e/targets.sh "$MODE")
           echo "targets=$targets" >> "$GITHUB_OUTPUT"

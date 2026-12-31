@@ -1,0 +1,219 @@
+// Publishing to Modrinth and CurseForge, for every module. Applied by the root build.gradle.
+//
+//   configurePublishing(project, jarTask)  called by gradle/<loader>.gradle, sets up `publishUnified`
+//   ./gradlew verifyPublishing             checks the same settings against both sites, uploads nothing
+//
+// Both use publishingSettings, so what is checked is what gets uploaded.
+import groovy.json.JsonSlurper
+
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Duration
+
+def modrinthId = 'DcCsQ8S5'
+def curseforgeId = '274793'
+def pluginModules = ['bukkit', 'paper']
+def loaderNames = [fabric: 'Fabric', neoforge: 'NeoForge', forge: 'Forge']
+
+// What a module ("fabric-1.21.8", "bukkit") is published as. curseforge is null when it isn't published there.
+ext.publishingSettings = { String module ->
+    if (module in pluginModules) {
+        // Bukkit plugins live in a separate CurseForge game section and would need their own project id.
+        return [
+                gameVersions: project(":${module}").gameVersions,
+                gameLoaders : project(":${module}").gameLoaders,
+                modrinth    : [name   : module == 'bukkit' ? 'Whitelist Sync (Bukkit/Spigot/Paper/Purpur)' : 'Whitelist Sync (Paper/Purpur)',
+                               version: "${mod_version}-${module}-universal".toString()],
+                curseforge  : null,
+        ]
+    }
+    def (loader, mcVersion) = module.split('-', 2)
+    return [
+            gameVersions: [mcVersion],
+            gameLoaders : [loader],
+            modrinth    : [name   : "Whitelist Sync (${loaderNames[loader]} ${mcVersion})".toString(),
+                           version: "${mcVersion}-${mod_version}".toString()],
+            // CurseForge requires an environment tag alongside game versions; this mod is server-only
+            curseforge  : [name        : "WhitelistSync-${mod_version}-${module}".toString(),
+                           gameVersions: [mcVersion, 'Server']],
+    ]
+}
+
+ext.configurePublishing = { Project module, Task jarTask ->
+    def settings = publishingSettings(module.name)
+    def changelogFile = rootProject.file('CHANGELOG.md')
+    def isTag = System.getenv('GITHUB_REF')?.startsWith('refs/tags/')
+    def cfToken = System.getenv('CF_TOKEN')
+    def mrToken = System.getenv('MODRINTH_TOKEN')
+
+    module.unifiedPublishing {
+        project {
+            changelog = changelogFile.exists() ? changelogFile.text : 'No changelog.'
+            releaseType = 'release'
+            gameVersions = settings.gameVersions
+            gameLoaders = settings.gameLoaders
+            mainPublication jarTask
+
+            if (settings.gameLoaders == ['fabric']) {
+                relations {
+                    depends {
+                        curseforge = 'fabric-api'
+                        modrinth = 'fabric-api'
+                    }
+                }
+            }
+
+            if (settings.curseforge != null && cfToken && isTag) {
+                curseforge {
+                    token = cfToken
+                    id = curseforgeId
+                    gameVersions = settings.curseforge.gameVersions
+                    displayName = settings.curseforge.name
+                }
+            } else {
+                println "${module.name}: CurseForge publication skipped."
+            }
+
+            if (mrToken && isTag) {
+                modrinth {
+                    token = mrToken
+                    id = modrinthId
+                    displayName = settings.modrinth.name
+                    version = settings.modrinth.version
+                }
+            } else {
+                println "${module.name}: Modrinth publication skipped."
+            }
+        }
+    }
+}
+
+// Finds what would make a release fail while it can still be fixed: on the release PR and
+// nightly (.github/workflows/verify-publishing.yml). Not covered, because only a real upload
+// shows it: a Modrinth token without the "Create versions" scope, a CurseForge token of someone
+// who isn't a member of the project, and any new rule either site adds for uploads.
+tasks.register('verifyPublishing') {
+    group = 'whitelistsync'
+    description = 'Check tokens, versions and changelog against Modrinth and CurseForge without uploading (-PwithoutTokens skips what needs a token).'
+    doLast {
+        def problems = []
+
+        def client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(20)).build()
+        // Returns the parsed JSON, or null after adding a problem.
+        def getJson = { String what, String url, Map headers = [:] ->
+            def request = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(30))
+                    .header('User-Agent', 'gradle-publishing-check')
+            headers.each { name, value -> request.header(name, value) }
+            def failure = null
+            for (int attempt = 1; attempt <= 4; attempt++) {
+                if (attempt > 1) sleep(2000L * (attempt - 1))
+                try {
+                    def response = client.send(request.build(), HttpResponse.BodyHandlers.ofString())
+                    if (response.statusCode() == 200) return new JsonSlurper().parseText(response.body())
+                    failure = "HTTP ${response.statusCode()}"
+                    // Anything else won't change by asking again.
+                    if (response.statusCode() != 429 && response.statusCode() < 500) break
+                } catch (IOException e) {
+                    failure = e.toString()
+                }
+            }
+            problems << "${what} failed (${failure})."
+            return null
+        }
+
+        // Tokens
+        def tokens = [:]
+        if (project.hasProperty('withoutTokens')) {
+            logger.warn('Not checking the tokens or anything on CurseForge (-PwithoutTokens).')
+        } else {
+            ['MODRINTH_TOKEN', 'CF_TOKEN'].each { name ->
+                def token = System.getenv(name)
+                if (!token) problems << "${name} is not set."
+                else if (token != token.trim()) problems << "${name} has a space or line break around it."
+                else tokens[name] = token
+            }
+        }
+
+        // Modules
+        def versions = new Properties()
+        file('versions.properties').withInputStream { versions.load(it) }
+        def modModules = loaderNames.keySet().collectMany { loader ->
+            versions.getProperty(loader).split(',').collect { "${loader}-${it.trim()}".toString() }
+        }
+        modModules.each { module ->
+            def (loader, mcVersion) = module.split('-', 2)
+            def props = new Properties()
+            file("${loader}/${mcVersion}/gradle.properties").withInputStream { props.load(it) }
+            if (props.minecraft_version?.trim() != mcVersion) {
+                problems << "${module} is built for Minecraft ${props.minecraft_version} (minecraft_version in ${loader}/${mcVersion}/gradle.properties)."
+            }
+        }
+        def missingPlugins = pluginModules.findAll { findProject(":${it}") == null }
+        if (missingPlugins) {
+            throw new GradleException("verifyPublishing also needs the modules ${missingPlugins.join(', ')}. Run it with -Pmc=bukkit,paper.")
+        }
+        def settings = (modModules + pluginModules).collectEntries { [it, publishingSettings(it)] }
+
+        // Version and changelog, all written by release-please
+        def manifestVersion = new JsonSlurper().parse(file('.release-please-manifest.json'))['.']
+        if (manifestVersion != mod_version) {
+            problems << "version.txt says ${mod_version} but .release-please-manifest.json says ${manifestVersion}."
+        }
+        if (!file('CHANGELOG.md').readLines().any { it.startsWith("## [${mod_version}]") }) {
+            problems << "CHANGELOG.md has no \"## [${mod_version}]\" section."
+        }
+
+        // Adds one problem per unknown name, listing the modules that use it.
+        def checkNames = { String site, String kind, Collection known, Closure<Collection> namesOf ->
+            def users = [:].withDefault { [] }
+            settings.each { module, s -> namesOf(s).each { users[it] << module } }
+            users.findAll { name, modules -> !(name in known) }.each { name, modules ->
+                problems << "${site} has no ${kind} \"${name}\" (used by ${modules.join(', ')})."
+            }
+        }
+
+        // Modrinth
+        def modrinthApi = 'https://api.modrinth.com/v2'
+        def mrVersions = getJson('Loading Modrinth game versions', "${modrinthApi}/tag/game_version")
+        if (mrVersions != null) checkNames('Modrinth', 'game version', mrVersions*.version) { it.gameVersions }
+        def mrLoaders = getJson('Loading Modrinth loaders', "${modrinthApi}/tag/loader")
+        if (mrLoaders != null) checkNames('Modrinth', 'loader', mrLoaders*.name) { it.gameLoaders }
+        if (tokens.MODRINTH_TOKEN) {
+            def user = getJson('Checking MODRINTH_TOKEN (is it expired, or missing the "Read user data" scope?)',
+                    "${modrinthApi}/user", [Authorization: tokens.MODRINTH_TOKEN])
+            def members = getJson('Loading Modrinth project members', "${modrinthApi}/project/${modrinthId}/members")
+            if (user != null && members != null && !members.any { it.accepted && it.user.id == user.id }) {
+                problems << "MODRINTH_TOKEN belongs to ${user.username}, who is not a member of Modrinth project ${modrinthId}."
+            }
+        }
+
+        // CurseForge. Unlike Modrinth, even its version list needs a token.
+        if (tokens.CF_TOKEN) {
+            def curseforgeApi = 'https://minecraft.curseforge.com/api/game'
+            def auth = ['X-Api-Token': tokens.CF_TOKEN]
+            def cfVersions = getJson('Checking CF_TOKEN by loading CurseForge game versions', "${curseforgeApi}/versions", auth)
+            def cfTypes = cfVersions == null ? null : getJson('Loading CurseForge version types', "${curseforgeApi}/version-types", auth)
+            if (cfTypes != null) {
+                // Look names up the way the publishing plugin does: Minecraft versions and loaders
+                // only in these groups, Client/Server by fixed ids.
+                def groups = cfTypes.findAll { it.slug.startsWith('minecraft') || it.slug in ['java', 'modloader'] }*.id
+                def names = cfVersions.findAll { it.gameVersionTypeID in groups }*.name
+                def environments = [Client: 9638, Server: 9639]
+                names += environments.findAll { name, id -> cfVersions.any { it.id == id && it.name == name } }.keySet()
+
+                checkNames('CurseForge', 'game version', names) { it.curseforge?.gameVersions ?: [] }
+                checkNames('CurseForge', 'loader', names) { it.curseforge ? it.gameLoaders.collect { l -> loaderNames[l] } : [] }
+            }
+            // CurseForge rejects uploads without one (error 1021).
+            settings.findAll { module, s -> s.curseforge && !s.curseforge.gameVersions.any { it in ['Client', 'Server'] } }.each { module, s ->
+                problems << "${module} has no environment (Client or Server) for CurseForge."
+            }
+        }
+
+        if (problems) {
+            throw new GradleException("Publishing ${mod_version} would fail:\n" + problems.collect { "  - ${it}" }.join('\n'))
+        }
+        println "Publishing settings of ${settings.size()} modules are valid for ${mod_version}."
+    }
+}
