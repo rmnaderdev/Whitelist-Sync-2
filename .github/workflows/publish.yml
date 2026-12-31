@@ -248,3 +248,31 @@ jobs:
 
       - name: confirm every jar is on Modrinth
         run: ./gradlew confirmPublished -Pmc=bukkit,paper
+
+  # Whitelist Sync Web reads version.txt on the `published` branch to tell servers about updates.
+  # Unlike version.txt on master, that one only changes once every jar can be downloaded.
+  announce:
+    needs: [confirm]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v4
+
+      - name: put the version on the published branch
+        run: |
+          new=$(cat version.txt)
+          git fetch --depth=1 origin published
+          git checkout -B published FETCH_HEAD
+          current=$(cat version.txt)
+          # Retrying an old release must not announce it as the latest.
+          if [ "$(printf '%s\n' "$current" "$new" | sort -V | tail -n 1)" = "$current" ]; then
+            echo "Already at ${current}, not changing it to ${new}"
+            exit 0
+          fi
+          echo "$new" > version.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: publish ${new}" version.txt
+          git push origin published
