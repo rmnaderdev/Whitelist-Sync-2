@@ -270,7 +270,7 @@ tasks.register('verifyPublishing') {
     }
 }
 
-// The last step of publish.yml. CurseForge has no API for this; its upload task fails when an upload does.
+// Runs in publish.yml after every upload. CurseForge has no API for this; its upload task fails when an upload does.
 tasks.register('confirmPublished') {
     group = 'whitelistsync'
     description = 'Check that the jar of every module is on Modrinth for the version in version.txt.'
