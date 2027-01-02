@@ -40,9 +40,11 @@ def fetchJson = { String url, Map headers = [:] ->
     throw new IOException(failure.toString())
 }
 
-// File names of everything published on Modrinth so far.
+// File names of everything published on Modrinth so far. Modrinth caches this list for about a
+// minute, which hides a jar uploaded just before. A URL it hasn't seen yet skips that cache.
 def jarsOnModrinth = {
-    fetchJson("${modrinthApi}/project/${modrinthId}/version").collectMany { it.files*.filename } as Set
+    fetchJson("${modrinthApi}/project/${modrinthId}/version?nocache=${System.currentTimeMillis()}")
+            .collectMany { it.files*.filename } as Set
 }
 
 // Every mod module in versions.properties, selected with -Pmc or not.
